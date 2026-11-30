@@ -1,0 +1,63 @@
+# No.666 Cognitoユーザープールの調査用コマンド。
+# WOSアカウントへログインした状態で実行する。
+# 設定変更・削除は行わない。
+# 「対象のユーザープールID」「対象のクライアントID」を実際の値へ置き換える。
+
+# ① 接続先がWOSアカウントであることを確認する。
+aws sts get-caller-identity \
+  --region us-east-1 \
+  --output json --no-cli-pager
+
+# ② ユーザープールの名前とIDを確認する。
+# CloudWatchDashboardSharering、または類似名の対象を探す。
+# 一覧に記載された名前と、実際の名前に表記違いがないか確認する。
+# IDは「us-east-1_XXXXXXXXX」のような形式。
+aws cognito-idp list-user-pools \
+  --region us-east-1 \
+  --page-size 60 \
+  --query 'UserPools[].{Name:Name,Id:Id}' \
+  --output json --no-cli-pager
+
+# ③ 対象ユーザープールの設定を確認する。
+# 削除保護、MFA、ドメイン、Lambda連携、タグを取得する。
+aws cognito-idp describe-user-pool \
+  --user-pool-id "対象のユーザープールID" \
+  --region us-east-1 \
+  --query 'UserPool.{Id:Id,Name:Name,Arn:Arn,DeletionProtection:DeletionProtection,MfaConfiguration:MfaConfiguration,EstimatedNumberOfUsers:EstimatedNumberOfUsers,Domain:Domain,CustomDomain:CustomDomain,LambdaConfig:LambdaConfig,Tags:UserPoolTags}' \
+  --output json --no-cli-pager
+
+# ④ 登録ユーザー数を確認する。
+# ユーザー名やメールアドレスは表示しない。
+# --max-itemsや--no-paginateを追加せず、全ページを取得して数える。
+aws cognito-idp list-users \
+  --user-pool-id "対象のユーザープールID" \
+  --region us-east-1 \
+  --query '{UserCount:length(Users)}' \
+  --output json --no-cli-pager
+
+# ⑤ このユーザープールを使うアプリクライアントを確認する。
+# 複数ある場合は、それぞれについて⑥を実行する。
+aws cognito-idp list-user-pool-clients \
+  --user-pool-id "対象のユーザープールID" \
+  --region us-east-1 \
+  --page-size 60 \
+  --query 'UserPoolClients[].{ClientName:ClientName,ClientId:ClientId}' \
+  --output json --no-cli-pager
+
+# ⑥ アプリクライアントの用途・接続先を確認する。
+# ClientSecretは出力しない。
+# ⑤が空の一覧なら、このコマンドは実行不要。
+aws cognito-idp describe-user-pool-client \
+  --user-pool-id "対象のユーザープールID" \
+  --client-id "対象のクライアントID" \
+  --region us-east-1 \
+  --query 'UserPoolClient.{ClientName:ClientName,ClientId:ClientId,CallbackURLs:CallbackURLs,LogoutURLs:LogoutURLs,SupportedIdentityProviders:SupportedIdentityProviders,AllowedOAuthFlowsUserPoolClient:AllowedOAuthFlowsUserPoolClient,AllowedOAuthFlows:AllowedOAuthFlows}' \
+  --output json --no-cli-pager
+
+# ⑦ CloudFormationで管理されているか確認する。
+# ここには名前やARNではなく、ユーザープールIDを指定する。
+# エラーだけでは管理外と断定せず、エラー内容を記録する。
+aws cloudformation describe-stack-resources \
+  --physical-resource-id "対象のユーザープールID" \
+  --region us-east-1 \
+  --output json --no-cli-pager
