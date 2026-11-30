@@ -1,0 +1,49 @@
+ALBのインターネットアクセス閉鎖案
+
+■ 前提
+・5台のALBが、80・443を0.0.0.0/0に許可するSGを共用している。
+・このうち1台を、侵入検査の証跡として残し、アクセスを制限したい。
+
+■ 対応案
+・対象ALBだけ、閉鎖用SGへ付け替える。
+・適切な既存SGがあれば再利用可能。なければ専用SGを作成する。
+・共有SGのルールを変更すると残り4台にも影響するため、変更しない。
+・複数SGの許可は合算されるため、閉鎖用SGを追加するだけでは閉じない。
+  対象ALBから、公開を許可している共有SGを外す。
+
+■ インバウンドの設定
+・接続不要で証跡として保持するだけなら、許可ルールなしとする。
+  この場合、内部からのアクセスも許可されない。
+・再検査や内部利用が必要なら、必要な接続元・ポートだけ許可する。
+・アクセスを残す必要があるかは、リーダに確認する。
+
+■ 設定方法
+【Webコンソール】
+・閉鎖用SGを準備する。
+・EC2 → ロードバランサー → 対象ALB → セキュリティ → 編集。
+・共有SGを外し、閉鎖用SGを選択して保存する。
+
+【CloudFormation】
+・対象ALB自身がCloudFormation管理か確認する。
+・必要に応じて専用SGを定義し、対象ALBのSecurityGroupsを変更する。
+・変更セットで、対象外のALBや共有SGに変更がないか確認する。
+・ネスト構造の場合は、ルートスタックから更新する。
+
+■ 注意点
+・他に付いているSGの許可や、IPv6の::/0も確認する。
+・ターゲットへの通信を維持する場合は、アウトバウンドと
+  ターゲット側SGの接続元許可も確認する。
+・コンソールで変更する場合、CloudFormationテンプレートも整合させる。
+・変更前のALB・SG設定と検査結果を証跡として保存する。
+・変更後は対象ALBの閉鎖と、残り4台の利用継続を確認する。
+・ALBのinternet-facingという構成自体は変わらない。
+
+■ AWS公式資料
+SGルールの適用
+https://docs.aws.amazon.com/ja_jp/vpc/latest/userguide/security-group-rules.html
+
+ALBのSG変更手順
+https://docs.aws.amazon.com/ja_jp/elasticloadbalancing/latest/application/load-balancer-update-security-groups.html
+
+CloudFormationのALB定義
+https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-elasticloadbalancingv2-loadbalancer.html
