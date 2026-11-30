@@ -12,10 +12,11 @@ aws sts get-caller-identity \
 # CloudWatchDashboardSharering、または類似名の対象を探す。
 # 一覧に記載された名前と、実際の名前に表記違いがないか確認する。
 # IDは「us-east-1_XXXXXXXXX」のような形式。
+# バージニア北部のユーザープール一覧を取得する。
+# 続きの有無を確認できるよう、今回は--queryで絞り込まない。
 aws cognito-idp list-user-pools \
   --region us-east-1 \
-  --page-size 60 \
-  --query 'UserPools[].{Name:Name,Id:Id}' \
+  --max-results 60 \
   --output json --no-cli-pager
 
 # ③ 対象ユーザープールの設定を確認する。
