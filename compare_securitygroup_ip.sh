@@ -2,6 +2,15 @@
 (
 export LC_ALL=C
 
+# 使用者が入力したJSONのファイル名・パスを変数に保存する。
+read -r -p "CloudFormationのJSONファイル名またはパス: " template_file || exit 2
+
+# 指定されたファイルが存在するか確認する。
+[ -f "$template_file" ] || {
+  printf 'ファイルが見つかりません: %s\n' "$template_file" >&2
+  exit 2
+}
+
 # BOM・CR・コメント・空白を除去し、単独IPに/32を付けて重複を除く。
 norm() { awk '{sub(/^\357\273\277/, ""); sub(/\r$/, ""); sub(/#.*/, ""); gsub(/^[ \t]+|[ \t]+$/, "")} NF {print $0 (index($0,"/") ? "" : "/32")}' | sort -u; }
 
@@ -18,7 +27,7 @@ for p in 80 443; do
     | select((.FromPort|tonumber)==$p and (.ToPort|tonumber)==$p)
     | .CidrIp // empty
     | if type=="string" then . else error("CidrIp must be a literal string") end
-  ' template.json) || exit 2
+  ' "$template_file") || exit 2
 
   # 対象のIPv4ルールがないポートは比較しない。
   [ -n "$s" ] || continue
