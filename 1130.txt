@@ -1,158 +1,128 @@
-#!/usr/bin/env bash
-# 停止中のEC2を起動せず、踏み台と対象2台のSSH通信に関係するAWS設定を保存する。
-set -euo pipefail
-export AWS_PAGER="" AWS_CLI_AUTO_PROMPT=off
+#!/usr/bin/env python3
+"""取得済みJSONだけを読み、IPv4・TCP/22の設定を短く表示する。AWS操作は行わない。"""
+import ipaddress
+import json
+from pathlib import Path
+import sys
 
-# 第1引数でリージョンを指定する。認証は現在のAWS CLIの設定を使用する。
-region="${1:-ap-northeast-1}"
-for tool in aws jq; do
-  command -v "$tool" >/dev/null || {
-    echo "必要なコマンドがありません: $tool" >&2
-    exit 2
-  }
-done
-
-out=$(mktemp -d "$PWD/ssh_check_$(date +%Y%m%d_%H%M%S)_XXXXXX")
-report="$out/report.txt"
-errors=0
-
-printf '取得日時: %s\nリージョン: %s\nSSH: TCP/22、プライベートIPでの接続を想定\n' \
-  "$(date -Iseconds)" "$region" > "$report"
-printf '設定の取得結果です。通信成功の判定結果ではありません。\n' >> "$report"
-echo "保存先: $out"
-
-# 結果・エラー・実行コマンドを保存し、失敗した項目を未確認として記録する。
-collect() {
-  local label="$1"
-  shift
-  echo "取得中: $label"
-
-  printf '%q ' aws "$@" --region "$region" --output json \
-    --no-cli-pager >> "$out/commands.log"
-  printf '\n' >> "$out/commands.log"
-  printf '\n===== %s =====\n' "$label" >> "$report"
-
-  if aws "$@" --region "$region" --output json --no-cli-pager \
-    > "$out/$label.json" 2> "$out/$label.err"; then
-    if jq -e 'type == "object" or type == "array"' \
-      "$out/$label.json" >/dev/null; then
-      cat "$out/$label.json" >> "$report"
-      return 0
-    fi
-  fi
-
-  printf 'ERROR: 取得失敗。この項目は未確認。\n' >> "$report"
-  cat "$out/$label.err" >> "$report"
-  errors=$((errors + 1))
-  return 1
-}
-
-# 接続先アカウントと、Nameタグが一致する3台の全ネットワークインターフェイスを取得する。
-collect account sts get-caller-identity || exit 2
-
-collect instances ec2 describe-instances \
-  --filters \
-    'Name=tag:Name,Values=ptpabsta01,ptpawdpa01,ptpaswpa01' \
-    'Name=instance-state-name,Values=pending,running,stopping,stopped' \
-  --query 'Reservations[].Instances[].{Name:Tags[?Key==`Name`]|[0].Value,Id:InstanceId,State:State.Name,Vpc:VpcId,PrivateIP:PrivateIpAddress,PublicIP:PublicIpAddress,ENIs:NetworkInterfaces[].{Id:NetworkInterfaceId,DeviceIndex:Attachment.DeviceIndex,Subnet:SubnetId,Vpc:VpcId,IPs:PrivateIpAddresses,IPv6:Ipv6Addresses,SGs:Groups}}' \
-  || exit 2
-
-# 同名インスタンスの重複や検索漏れがある場合は停止する。
-for name in ptpabsta01 ptpawdpa01 ptpaswpa01; do
-  count=$(jq --arg n "$name" \
-    '[.[] | select(.Name == $n)] | length' "$out/instances.json")
-
-  if [ "$count" -ne 1 ]; then
-    printf 'ERROR: %s の検索結果は %s 件。アカウント・リージョン・Nameタグを確認してください。\n' \
-      "$name" "$count" | tee -a "$report"
-    exit 2
-  fi
-done
-
-jq -r '.[] | [.Name, .Id, .State, .PrivateIP] | @tsv' \
-  "$out/instances.json"
-
-# 全ENIに関連付けられたSGの受信・送信ルールを取得する。
-mapfile -t groups < <(
-  jq -r '[.[].ENIs[].SGs[].GroupId] | unique[]' "$out/instances.json"
-)
-
-if [ "${#groups[@]}" -eq 0 ]; then
-  echo 'ERROR: SGを取得できませんでした。' | tee -a "$report"
-  exit 2
-fi
-
-collect security_groups ec2 describe-security-groups \
-  --group-ids "${groups[@]}" || true
-
-# 両端のVPCのルートを取得し、明示的な関連付けとメインルートテーブルの両方を残す。
-vpcs=$(jq -r '[.[].ENIs[].Vpc] | unique | join(",")' \
-  "$out/instances.json")
-subnets=$(jq -r '[.[].ENIs[].Subnet] | unique | join(",")' \
-  "$out/instances.json")
-
-collect route_tables ec2 describe-route-tables \
-  --filters "Name=vpc-id,Values=$vpcs" || true
-
-# 踏み台と対象EC2のサブネットに適用されるネットワークACLを取得する。
-collect network_acls ec2 describe-network-acls \
-  --filters "Name=association.subnet-id,Values=$subnets" || true
-
-# 関連SGと参照先SGについて、どのネットワークインターフェイスで共用されているか確認する。
-if jq -e '.SecurityGroups | type == "array"' \
-  "$out/security_groups.json" >/dev/null 2>&1; then
-
-  mapfile -t refs < <(
-    jq -r '[.SecurityGroups[] |
-      .GroupId,
-      (.IpPermissions[], .IpPermissionsEgress[] |
-        .UserIdGroupPairs[]?.GroupId)
-    ] | unique[]' "$out/security_groups.json"
-  )
-
-  for sg in "${refs[@]}"; do
-    collect "members_$sg" ec2 describe-network-interfaces \
-      --filters "Name=group-id,Values=$sg" \
-      --query 'NetworkInterfaces[].{ENI:NetworkInterfaceId,Instance:Attachment.InstanceId,Owner:OwnerId,Vpc:VpcId,Subnet:SubnetId,IPs:PrivateIpAddresses,IPv6:Ipv6Addresses,SGs:Groups,Description:Description}' \
-      || true
-  done
-fi
-
-# SGまたはルートにプレフィックスリストが指定されていれば、その内容も取得する。
-mapfile -t prefixes < <(
-  jq -r '.. | objects |
-    (.PrefixListId? // empty),
-    (.DestinationPrefixListId? // empty)' \
-    "$out/security_groups.json" "$out/route_tables.json" | sort -u
-)
-
-for pl in "${prefixes[@]}"; do
-  collect "prefix_$pl" ec2 get-managed-prefix-list-entries \
-    --prefix-list-id "$pl" || true
-done
-
-# 取得できた設定と、今回確認していない範囲を区別して記録する。
-printf '\n===== 調査上の注意 =====\n取得エラー数: %s\n' \
-  "$errors" >> "$report"
-
-printf '%s\n' \
-  'EC2の起動・設定変更・SSH接続テストは実施していません。' \
-  'OSのSSHサービス、OSファイアウォール、ユーザー・鍵は未確認です。' \
-  'SGの参照先が別アカウントの場合、そのアカウントのSG共用状況は未確認です。' \
-  '別VPCや中継機器を経由する構成は、接続先や中継側の経路を追加確認する場合があります。' \
-  '取得エラーや対象情報の不足を、通信可能とは判断しないでください。' \
-  >> "$report"
-
-echo "取得完了: $report"
-echo "取得エラー数: $errors（0件でも通信可能の確定ではありません）"
-
-if [ "$errors" -gt 0 ]; then
-  exit 1
-fi
+OK, BLOCK, CHECK = "OK", "BLOCK", "CHECK"
+ROOT = None
 
 
-# Windows形式の改行を変換する。変換前のファイルは.bakとして保存する。
-sed -i.bak 's/\r$//' collect_ssh_config.sh
+def read(name):
+    path = ROOT / (name + ".json")
+    # CLIエラーが記録された項目は、JSONが残っていても未確認にする。
+    err = ROOT / (name + ".err")
+    if err.exists() and err.read_text(errors="replace").strip():
+        raise ValueError(name + ": stderrあり")
+    return json.loads(path.read_text(encoding="utf-8-sig"))
 
-# 構文を確認し、問題なければ調査を実行する。
-bash -n collect_ssh_config.sh && bash collect_ssh_config.sh ap-northeast-1
+
+def network(cidr):
+    return ipaddress.ip_network(cidr, strict=False)
+
+
+def contains(cidr, address):
+    return ipaddress.ip_address(address) in network(cidr)
+
+
+def prefix(pl):
+    return [entry["Cidr"] for entry in read("prefix_" + pl)["Entries"]]
+
+
+def endpoint(name, instances):
+    matches = [i for i in instances if i["Name"] == name]
+    if len(matches) != 1:
+        raise ValueError(name + ": 検索結果が1件ではありません")
+    inst = matches[0]
+    # 複数ENIではOSの経路選択も関係するため、自動でOKにしない。
+    if len(inst["ENIs"]) != 1:
+        raise ValueError(name + ": 複数ENIまたはENIなし。個別確認が必要です")
+    eni = inst["ENIs"][0]
+    if eni.get("DeviceIndex") != 0:
+        raise ValueError(name + ": プライマリENIを確認できません")
+    address = str(ipaddress.IPv4Address(inst["PrivateIP"]))
+    if not any(p.get("Primary") and p.get("PrivateIpAddress") == address
+               for p in eni["IPs"]):
+        raise ValueError(name + ": プライマリIPの照合ができません")
+    groups = {g["GroupId"] for g in eni["SGs"]}
+    if not groups:
+        raise ValueError(name + ": SGなし")
+    return dict(name=name, id=inst["Id"], ip=address, state=inst["State"],
+                vpc=eni["Vpc"], subnet=eni["Subnet"], groups=groups)
+
+
+def ssh_rule(rule):
+    proto = str(rule["IpProtocol"])
+    return proto == "-1" or (proto in ("tcp", "6") and
+                              rule["FromPort"] <= 22 <= rule["ToPort"])
+
+
+def rules(ep, egress=False):
+    groups = {g["GroupId"]: g for g in read("security_groups")["SecurityGroups"]}
+    key = "IpPermissionsEgress" if egress else "IpPermissions"
+    return [r for gid in sorted(ep["groups"]) for r in groups[gid][key] if ssh_rule(r)]
+
+
+def sg_allows(local, peer, egress=False):
+    unknown = False
+    for rule in rules(local, egress):
+        if any(contains(x["CidrIp"], peer["ip"]) for x in rule.get("IpRanges", [])):
+            return OK
+        # SG参照は、同一VPCの直接通信という前提で照合する。
+        for ref in rule.get("UserIdGroupPairs", []):
+            if ref["GroupId"] in peer["groups"]:
+                if local["vpc"] == peer["vpc"]:
+                    return OK
+                unknown = True
+        for p in rule.get("PrefixListIds", []):
+            try:
+                if any(contains(c, peer["ip"]) for c in prefix(p["PrefixListId"])):
+                    return OK
+            except (OSError, ValueError, KeyError, TypeError):
+                unknown = True
+    return CHECK if unknown else BLOCK
+
+
+def only_bastion(target, bastion):
+    # 全SSH許可を調べる。広いCIDRや共用SGがあれば、踏み台限定とはしない。
+    unknown = False
+    account = read("account")["Account"]
+    for rule in rules(target):
+        cidrs = [x["CidrIp"] for x in rule.get("IpRanges", [])]
+        for p in rule.get("PrefixListIds", []):
+            try:
+                cidrs += prefix(p["PrefixListId"])
+            except (OSError, ValueError, KeyError, TypeError):
+                unknown = True
+        for c in cidrs:
+            n = network(c)
+            if n.version != 4:
+                unknown = True
+            elif str(n) != bastion["ip"] + "/32":
+                return "OTHER"
+        if rule.get("Ipv6Ranges"):
+            unknown = True
+        for ref in rule.get("UserIdGroupPairs", []):
+            try:
+                if ref.get("UserId") != account:
+                    unknown = True
+                    continue
+                members = read("members_" + ref["GroupId"])
+                if not isinstance(members, list) or not members:
+                    unknown = True
+                elif any(m.get("Instance") != bastion["id"] for m in members):
+                    return "OTHER"
+            except (OSError, ValueError, KeyError, TypeError):
+                unknown = True
+    return CHECK if unknown else OK
+
+
+def route(local, peer):
+    if local["vpc"] != peer["vpc"]:
+        return CHECK
+    tables = [t for t in read("route_tables")["RouteTables"] if t["VpcId"] == local["vpc"]]
+    explicit = [t for t in tables if any(a.get("SubnetId") == local["subnet"]
+                                         for a in t["Associations"])]
+    selected = explicit or [t for t in tables if any(a.get("Main") for a in t["Associations"])]
+    if len(selected) != 1:
