@@ -1,59 +1,83 @@
-踏み台から対象EC2のプライベートIPへSSH接続する場合、ALBやターゲットグループは経由しません。 ターゲットグループ自体を削除しても、登録されたEC2は削除されません。AWS公式
+承知しました。今回は、EC2を停止したまま「起動後に踏み台からSSH接続できるAWS側のネットワーク設定になっているか」を確認する調査です。起動・設定変更・接続テストは行いません。
 
-まずAWS CLIで、踏み台からのSSHがSGで許可されているかを確認します。以下はSSHがTCP/22の場合です。リージョンは実環境に合わせてください。
+以下はすべて参照用コマンドです。名前・IDは実際の値に、リージョンは対象環境に合わせて置き換えてください。SSHはTCP/22を前提とします。
 
-1. サーバー名からEC2・IP・SGを確認する
-
-「踏み台サーバ名」「対象EC2名」は、EC2のNameタグの値に置き換えます。
-# 両サーバーの状態と、各ネットワークインターフェイスのIP・SGを取得する。
+1．踏み台と対象EC2のIP・SG・サブネットを確認する
+# Nameタグから踏み台と対象EC2を検索し、ネットワーク設定を確認する。
 aws ec2 describe-instances \
   --filters "Name=tag:Name,Values=踏み台サーバ名,対象EC2名" \
   --region ap-northeast-1 \
-  --query 'Reservations[].Instances[].{Name:Tags[?Key==`Name`]|[0].Value,InstanceId:InstanceId,State:State.Name,VpcId:VpcId,Interfaces:NetworkInterfaces[].{ENI:NetworkInterfaceId,SubnetId:SubnetId,PrivateIPs:PrivateIpAddresses[].PrivateIpAddress,IPv6:Ipv6Addresses[].Ipv6Address,SGs:Groups[].GroupId}}' \
+  --query 'Reservations[].Instances[].{Name:Tags[?Key==`Name`]|[0].Value,InstanceId:InstanceId,State:State.Name,VpcId:VpcId,Interfaces:NetworkInterfaces[].{ENI:NetworkInterfaceId,SubnetId:SubnetId,PrivateIPs:PrivateIpAddresses[].PrivateIpAddress,SGs:Groups[].GroupId}}' \
   --output json --no-cli-pager
 確認する値：
-- State：両サーバーが`running`か。
-- PrivateIPs：踏み台と対象EC2のプライベートIP。
-- SGs：それぞれに付いているSG ID。
-- 同名のEC2が複数あれば、インスタンスID・VPCで対象を特定する。
-2. 両サーバーのSGルールを取得する
-
-取得したSG IDを、カンマ区切りですべて指定します。
-# 踏み台と対象EC2に付いている全SGの、受信・送信ルールを取得する。
+- State：踏み台は`running`、対象EC2は`stopped`で今回の前提どおり。
+- PrivateIPs：踏み台の送信元IPと、対象EC2の接続先IP。
+- SGs：次の確認で使用するSG ID。複数ある場合はすべて確認。
+- VpcId・`SubnetId`：ルートとネットワークACLの確認に使用。
+- 同じ名前が複数表示された場合は、対象のインスタンスIDを確認する。
+2．SGが踏み台からのSSHを許可しているか確認する
+# 踏み台と対象EC2に付いているSGの受信・送信ルールを確認する。複数のSGはカンマ区切りで指定する。
 aws ec2 describe-security-group-rules \
-  --filters "Name=group-id,Values=sg-踏み台側のID,sg-対象EC2側のID" \
+  --filters "Name=group-id,Values=sg-踏み台のSG,sg-対象EC2のSG" \
   --region ap-northeast-1 \
-  --query 'SecurityGroupRules[].{SG:GroupId,RuleId:SecurityGroupRuleId,IsEgress:IsEgress,Protocol:IpProtocol,FromPort:FromPort,ToPort:ToPort,IPv4:CidrIpv4,IPv6:CidrIpv6,ReferencedSG:ReferencedGroupInfo.GroupId,PrefixList:PrefixListId}' \
+  --query 'SecurityGroupRules[].{SG:GroupId,IsEgress:IsEgress,Protocol:IpProtocol,FromPort:FromPort,ToPort:ToPort,IPv4:CidrIpv4,IPv6:CidrIpv6,ReferencedSG:ReferencedGroupInfo.GroupId,PrefixList:PrefixListId}' \
   --output json --no-cli-pager
-次のように判断します。
-確認対象	見る条件
-対象EC2の受信ルール	対象EC2のSGで`IsEgress: false`。TCP/22を、踏み台のSGまたは踏み台のプライベートIPを含むCIDRから許可しているか
-踏み台の送信ルール	踏み台のSGで`IsEgress: true`。対象EC2宛てのTCP/22を許可しているか。全送信許可でも通信は許可される
+確認箇所	判断する内容
+対象EC2側：`IsEgress: false`	踏み台のSG、または踏み台のプライベートIPからTCP/22を許可しているか
+踏み台側：`IsEgress: true`	対象EC2へのTCP/22を許可しているか。対象への全通信許可でも通信条件を満たす
+対象EC2側のすべてのSG	踏み台以外にもSSHを許可していないか。`0.0.0.0/0`・`::/0`・広い社内CIDRなども確認
 
 
-22番単独のルールだけでなく、以下も確認します。
-- Protocol: "-1"：全プロトコルの許可。
-- Protocol: "tcp"または`"6"で、FromPort ≤ 22 ≤ ToPort`：22番を含む範囲の許可。
-- PrefixListに値がある場合：そのリスト内のCIDRも確認が必要。
-3. 「踏み台からのみ」になっているか確認する
+Protocol: -1は全プロトコル許可です。ポート範囲に22を含むルールもSSHを許可するため、「22」と書かれたルールだけを見ないようにします。`PrefixList`が指定されていれば、その中のCIDRも確認が必要です。
 
-対象EC2のすべてのSGについて、SSHを許可する送信元を確認します。複数SGの許可は合算されます。AWS公式：SGルール
-- 0.0.0.0/0や`::/0`からSSHを許可していないか。
-- 踏み台以外のIPや、広いネットワーク範囲からSSHを許可していないか。
-- 踏み台のSGを送信元にしている場合、そのSGを他のサーバーも使っていないか。
-# SSHの送信元として許可された踏み台SGが、他のリソースにも付いていないか確認する。
+複数SGの許可は合算されます。AWS公式：SGルール
+# 接続元として許可している踏み台のSGが、ほかのEC2にも付いていないか確認する。
 aws ec2 describe-network-interfaces \
-  --filters "Name=group-id,Values=sg-踏み台側のID" \
+  --filters "Name=group-id,Values=sg-踏み台のSG" \
   --region ap-northeast-1 \
   --query 'NetworkInterfaces[].{ENI:NetworkInterfaceId,InstanceId:Attachment.InstanceId,PrivateIP:PrivateIpAddress,Description:Description}' \
   --output json --no-cli-pager
-同じSGが他のEC2にも付いていれば、そのSGを許可するルールは踏み台1台だけへの限定にはなりません。
+踏み台のSGを接続元に指定していても、ほかのEC2に同じSGが付いていれば、SGの設定上はそのEC2からも許可されます。
 
-4. 実際にSSHログインできるか確認する
+3．相互に通信できるルートがあるか確認する
+# 対象VPCのルートテーブルとサブネットの関連付けを確認する。VPCが異なる場合は両方を指定する。
+aws ec2 describe-route-tables \
+  --filters "Name=vpc-id,Values=vpc-対象VPC" \
+  --region ap-northeast-1 \
+  --query 'RouteTables[].{RouteTableId:RouteTableId,VpcId:VpcId,Associations:Associations,Routes:Routes}' \
+  --output json --no-cli-pager
+確認する値：
+- Associations：踏み台・対象EC2の各サブネットが使用するルートテーブルを特定する。
+- 明示的な関連付けがないサブネットは、`Main: true`のルートテーブルを使用する。
+- Routes：相手のプライベートIP宛ての経路が双方にあるか確認する。
+- 同一VPCでは通常`local`ルートを使用する。より具体的な宛先のルートがあれば、その経路も確認する。
+- 別VPCの場合は、VPCピアリングやTransit Gatewayなどの経路と接続状態も確認する。
+AWS公式：ルートテーブルの取得
 
-ここまでで分かるのは、主にSG上の許可状態です。実際の接続には、ルート・ネットワークACL・OSのSSH設定・認証情報も関係します。AWS公式：SSH接続の確認事項
+4．ネットワークACLで遮断されないか確認する
+# 踏み台・対象EC2のサブネットに適用されるネットワークACLを確認する。
+aws ec2 describe-network-acls \
+  --filters "Name=association.subnet-id,Values=subnet-踏み台側,subnet-対象EC2側" \
+  --region ap-northeast-1 \
+  --query 'NetworkAcls[].{NetworkAclId:NetworkAclId,Associations:Associations,Entries:Entries}' \
+  --output json --no-cli-pager
+異なるサブネット間では、次の通信が許可されているか確認します。
+通信	必要な許可
+踏み台 → 対象EC2	踏み台側の送信と、対象EC2側の受信でTCP/22
+対象EC2 → 踏み台への応答	対象EC2側の送信と、踏み台側の受信でクライアントの一時ポート
 
-最後は、踏み台サーバー上で実行します。
-# 踏み台から対象EC2のプライベートIPへ、現場で使用しているユーザー・認証方法で接続する。
-ssh -o ConnectTimeout=5 ユーザー名@対象EC2のプライベートIP
-ログインできれば「踏み台から接続可能」を確認できます。「踏み台からのみ」は、対象EC2の全SGの送信元確認と併せて判断してください。
+
+Entriesの`Egress`が`true`なら送信、`false`なら受信です。`RuleNumber`の小さい順に評価し、最初に一致したルールの`RuleAction`が適用されます。一時ポートの範囲は踏み台のOS設定に依存します。
+
+なお、同一サブネット内の直接通信にはネットワークACLは適用されません。AWS公式：ネットワークACL
+
+今回の調査で判断できる範囲
+
+上記が問題なければ、**「AWS側のネットワーク設定上は、踏み台から対象EC2へのSSHを許可する構成」**と判断できます。
+
+対象EC2のSSHサービスの自動起動、OS側ファイアウォール、ログインユーザー・鍵の設定は、この調査だけでは確認できません。既存の構築資料や過去の接続実績で確認し、実接続は本番作業時に確認する扱いです。
+
+調査結果が問題なかった場合の報告文：
+対象EC2は停止したまま、踏み台からのSSHに必要なSG・ルート・ネットワークACLを確認しました。
+AWS側のネットワーク設定上、踏み台から対象EC2のプライベートIPへのTCP/22通信を許可する構成です。
+対象EC2の起動・接続テストは実施していません。OS側設定と実際のSSH接続は、本番作業時に確認します。
