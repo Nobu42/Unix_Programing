@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""取得済みJSONだけを読み、IPv4・TCP/22の設定を短く表示する。AWS操作は行わない。"""
+# 取得済みJSONから、踏み台→対象EC2のIPv4・TCP/22の設定を確認する。
 import ipaddress
 import json
 from pathlib import Path
@@ -9,12 +9,14 @@ OK, BLOCK, CHECK = "OK", "BLOCK", "CHECK"
 ROOT = None
 
 
+# 取得エラーのあるファイルは未確認として扱う。
 def read(name):
     path = ROOT / (name + ".json")
-    # CLIエラーが記録された項目は、JSONが残っていても未確認にする。
     err = ROOT / (name + ".err")
+
     if err.exists() and err.read_text(errors="replace").strip():
         raise ValueError(name + ": stderrあり")
+
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
@@ -27,102 +29,416 @@ def contains(cidr, address):
 
 
 def prefix(pl):
-    return [entry["Cidr"] for entry in read("prefix_" + pl)["Entries"]]
+    return [
+        entry["Cidr"]
+        for entry in read("prefix_" + pl)["Entries"]
+    ]
 
 
+# 名前・プライマリIP・SGを照合し、複数ENIの場合は個別確認とする。
 def endpoint(name, instances):
     matches = [i for i in instances if i["Name"] == name]
+
     if len(matches) != 1:
         raise ValueError(name + ": 検索結果が1件ではありません")
+
     inst = matches[0]
-    # 複数ENIではOSの経路選択も関係するため、自動でOKにしない。
+
     if len(inst["ENIs"]) != 1:
         raise ValueError(name + ": 複数ENIまたはENIなし。個別確認が必要です")
+
     eni = inst["ENIs"][0]
+
     if eni.get("DeviceIndex") != 0:
         raise ValueError(name + ": プライマリENIを確認できません")
+
     address = str(ipaddress.IPv4Address(inst["PrivateIP"]))
-    if not any(p.get("Primary") and p.get("PrivateIpAddress") == address
-               for p in eni["IPs"]):
+
+    if not any(
+        p.get("Primary") and p.get("PrivateIpAddress") == address
+        for p in eni["IPs"]
+    ):
         raise ValueError(name + ": プライマリIPの照合ができません")
+
     groups = {g["GroupId"] for g in eni["SGs"]}
+
     if not groups:
         raise ValueError(name + ": SGなし")
-    return dict(name=name, id=inst["Id"], ip=address, state=inst["State"],
-                vpc=eni["Vpc"], subnet=eni["Subnet"], groups=groups)
+
+    return {
+        "name": name,
+        "id": inst["Id"],
+        "ip": address,
+        "state": inst["State"],
+        "vpc": eni["Vpc"],
+        "subnet": eni["Subnet"],
+        "groups": groups,
+    }
 
 
+# TCP/22を含むポート範囲と、全プロトコル許可も対象にする。
 def ssh_rule(rule):
     proto = str(rule["IpProtocol"])
-    return proto == "-1" or (proto in ("tcp", "6") and
-                              rule["FromPort"] <= 22 <= rule["ToPort"])
+    return proto == "-1" or (
+        proto in ("tcp", "6")
+        and rule["FromPort"] <= 22 <= rule["ToPort"]
+    )
 
 
+# 関連付けられたすべてのSGから、SSHに関係するルールを取得する。
 def rules(ep, egress=False):
-    groups = {g["GroupId"]: g for g in read("security_groups")["SecurityGroups"]}
+    groups = {
+        g["GroupId"]: g
+        for g in read("security_groups")["SecurityGroups"]
+    }
     key = "IpPermissionsEgress" if egress else "IpPermissions"
-    return [r for gid in sorted(ep["groups"]) for r in groups[gid][key] if ssh_rule(r)]
+
+    return [
+        r
+        for gid in sorted(ep["groups"])
+        for r in groups[gid][key]
+        if ssh_rule(r)
+    ]
 
 
+# IP・SG参照・プレフィックスリストを照合して通信許可を確認する。
 def sg_allows(local, peer, egress=False):
     unknown = False
+
     for rule in rules(local, egress):
-        if any(contains(x["CidrIp"], peer["ip"]) for x in rule.get("IpRanges", [])):
+        if any(
+            contains(x["CidrIp"], peer["ip"])
+            for x in rule.get("IpRanges", [])
+        ):
             return OK
-        # SG参照は、同一VPCの直接通信という前提で照合する。
+
         for ref in rule.get("UserIdGroupPairs", []):
             if ref["GroupId"] in peer["groups"]:
                 if local["vpc"] == peer["vpc"]:
                     return OK
                 unknown = True
+
         for p in rule.get("PrefixListIds", []):
             try:
-                if any(contains(c, peer["ip"]) for c in prefix(p["PrefixListId"])):
+                if any(
+                    contains(c, peer["ip"])
+                    for c in prefix(p["PrefixListId"])
+                ):
                     return OK
             except (OSError, ValueError, KeyError, TypeError):
                 unknown = True
+
     return CHECK if unknown else BLOCK
 
 
+# 対象EC2のSSH許可が、踏み台以外にも広がっていないか確認する。
 def only_bastion(target, bastion):
-    # 全SSH許可を調べる。広いCIDRや共用SGがあれば、踏み台限定とはしない。
     unknown = False
     account = read("account")["Account"]
+
     for rule in rules(target):
-        cidrs = [x["CidrIp"] for x in rule.get("IpRanges", [])]
+        cidrs = [
+            x["CidrIp"]
+            for x in rule.get("IpRanges", [])
+        ]
+
         for p in rule.get("PrefixListIds", []):
             try:
                 cidrs += prefix(p["PrefixListId"])
             except (OSError, ValueError, KeyError, TypeError):
                 unknown = True
+
         for c in cidrs:
             n = network(c)
             if n.version != 4:
                 unknown = True
             elif str(n) != bastion["ip"] + "/32":
                 return "OTHER"
+
         if rule.get("Ipv6Ranges"):
             unknown = True
+
         for ref in rule.get("UserIdGroupPairs", []):
             try:
                 if ref.get("UserId") != account:
                     unknown = True
                     continue
+
                 members = read("members_" + ref["GroupId"])
+
                 if not isinstance(members, list) or not members:
                     unknown = True
-                elif any(m.get("Instance") != bastion["id"] for m in members):
+                elif any(
+                    m.get("Instance") != bastion["id"]
+                    for m in members
+                ):
                     return "OTHER"
+
             except (OSError, ValueError, KeyError, TypeError):
                 unknown = True
+
     return CHECK if unknown else OK
 
 
+# サブネットの適用ルートを特定し、最も具体的な宛先のルートを確認する。
 def route(local, peer):
     if local["vpc"] != peer["vpc"]:
         return CHECK
-    tables = [t for t in read("route_tables")["RouteTables"] if t["VpcId"] == local["vpc"]]
-    explicit = [t for t in tables if any(a.get("SubnetId") == local["subnet"]
-                                         for a in t["Associations"])]
-    selected = explicit or [t for t in tables if any(a.get("Main") for a in t["Associations"])]
+
+    tables = [
+        t
+        for t in read("route_tables")["RouteTables"]
+        if t["VpcId"] == local["vpc"]
+    ]
+
+    explicit = [
+        t
+        for t in tables
+        if any(
+            a.get("SubnetId") == local["subnet"]
+            for a in t["Associations"]
+        )
+    ]
+
+    selected = explicit or [
+        t
+        for t in tables
+        if any(a.get("Main") for a in t["Associations"])
+    ]
+
     if len(selected) != 1:
+        return CHECK
+
+    matches = []
+
+    for r in selected[0]["Routes"]:
+        if "DestinationCidrBlock" in r:
+            cidrs = [r["DestinationCidrBlock"]]
+        elif "DestinationPrefixListId" in r:
+            cidrs = prefix(r["DestinationPrefixListId"])
+        else:
+            continue
+
+        for c in cidrs:
+            if contains(c, peer["ip"]):
+                matches.append((network(c).prefixlen, r))
+
+    if not matches:
+        return BLOCK
+
+    longest = max(length for length, _ in matches)
+    best = [
+        r
+        for length, r in matches
+        if length == longest
+    ]
+
+    if len(best) != 1:
+        return CHECK
+
+    r = best[0]
+
+    if r.get("State") == "blackhole":
+        return BLOCK
+
+    # 中継ENI・TGW・ピアリング等を経由する場合は追加確認とする。
+    if r.get("GatewayId") == "local" and r.get("State") == "active":
+        return OK
+
+    return CHECK
+
+
+# 適用されるACLから、相手のIPとTCPに一致するルールを番号順に取り出す。
+def acl_rules(ep, peer, egress):
+    acls = [
+        a
+        for a in read("network_acls")["NetworkAcls"]
+        if any(
+            x["SubnetId"] == ep["subnet"]
+            for x in a["Associations"]
+        )
+    ]
+
+    if len(acls) != 1:
+        raise ValueError("ACLの関連付け不明")
+
+    relevant = []
+
+    for r in sorted(
+        acls[0]["Entries"],
+        key=lambda r: r["RuleNumber"],
+    ):
+        if r["Egress"] != egress or "CidrBlock" not in r:
+            continue
+
+        if (
+            str(r["Protocol"]) in ("-1", "6")
+            and contains(r["CidrBlock"], peer["ip"])
+        ):
+            relevant.append(r)
+
+    return relevant
+
+
+# ACLは最初に一致したルールで許可・拒否を判断する。
+def port_allowed(entries, port):
+    for r in entries:
+        if (
+            str(r["Protocol"]) == "-1"
+            or r["PortRange"]["From"] <= port <= r["PortRange"]["To"]
+        ):
+            return r["RuleAction"] == "allow"
+
+    return False
+
+
+# 往路の22番と戻りの一時ポートを確認する。同一サブネットの直接通信は対象外。
+def acl(bastion, target):
+    if (
+        bastion["vpc"] == target["vpc"]
+        and bastion["subnet"] == target["subnet"]
+    ):
+        return "SAME_SUBNET"
+
+    forward = [
+        acl_rules(bastion, target, True),
+        acl_rules(target, bastion, False),
+    ]
+
+    if not all(port_allowed(r, 22) for r in forward):
+        return BLOCK
+
+    # 一時ポート1024～65535の一部だけ許可される場合は、OSの使用範囲を追加確認する。
+    for entries in [
+        acl_rules(target, bastion, True),
+        acl_rules(bastion, target, False),
+    ]:
+        points = {1024, 65535}
+
+        for r in entries:
+            if "PortRange" in r:
+                points.update(
+                    p
+                    for p in (
+                        r["PortRange"]["From"],
+                        r["PortRange"]["To"] + 1,
+                    )
+                    if 1024 <= p <= 65535
+                )
+
+        if not all(port_allowed(entries, p) for p in points):
+            return CHECK
+
+    return OK
+
+
+# 情報不足や読み取りエラーを、通信可能と扱わない。
+def safe(fn, *args):
+    try:
+        return fn(*args)
+    except (OSError, ValueError, KeyError, TypeError):
+        return CHECK
+
+
+def combine(*statuses):
+    if BLOCK in statuses:
+        return BLOCK
+
+    if all(s in (OK, "SAME_SUBNET") for s in statuses):
+        return OK
+
+    return CHECK
+
+
+# 引数がなければ、現在のディレクトリにある最新の調査フォルダーを使用する。
+def main():
+    global ROOT
+
+    if len(sys.argv) > 1:
+        ROOT = Path(sys.argv[1]).resolve()
+    else:
+        folders = [
+            p
+            for p in Path.cwd().glob("ssh_check_*")
+            if p.is_dir()
+        ]
+
+        if not folders:
+            raise ValueError(
+                "ssh_check_...フォルダーと同じ場所で実行してください"
+            )
+
+        ROOT = max(folders, key=lambda p: p.stat().st_mtime)
+
+    instances = read("instances")
+    bastion = endpoint("ptpabsta01", instances)
+
+    print("READ-ONLY SSH CONFIG SUMMARY / TCP22 / IPv4")
+    print("DATA:", ROOT.name)
+    print("ACCOUNT:", read("account")["Account"])
+    print(
+        "BASTION:",
+        bastion["name"],
+        bastion["ip"],
+        bastion["state"],
+    )
+
+    for name in ("ptpawdpa01", "ptpaswpa01"):
+        print()
+
+        try:
+            target = endpoint(name, instances)
+
+            incoming = safe(sg_allows, target, bastion)
+            outgoing = safe(sg_allows, bastion, target, True)
+
+            routing = combine(
+                safe(route, bastion, target),
+                safe(route, target, bastion),
+            )
+
+            nacl = safe(acl, bastion, target)
+
+            only = (
+                safe(only_bastion, target, bastion)
+                if incoming == OK
+                else CHECK
+            )
+
+            total = combine(incoming, outgoing, routing, nacl)
+
+            print(
+                "TARGET:",
+                name,
+                target["ip"],
+                target["state"],
+            )
+            print(
+                " SG_IN=%s  SG_OUT=%s"
+                % (incoming, outgoing)
+            )
+            print(
+                " ROUTE=%s  NACL=%s"
+                % (routing, nacl)
+            )
+            print(
+                " NETWORK=%s  BASTION_ONLY=%s"
+                % (total, only)
+            )
+
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            print(name, "CHECK:", str(exc))
+
+    print()
+    print("OK=config permits; BLOCK=config blocks; CHECK=needs review")
+    print("OTHER=SG also permits sources other than the bastion")
+    print("NACL return ports assumed: 1024-65535; current saved data only")
+    print("OS/keys/login NOT tested. AWS calls and EC2 start NOT performed.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print("CHECK:", str(exc))
+        sys.exit(2)
