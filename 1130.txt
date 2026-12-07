@@ -1,108 +1,59 @@
-お話をするという
-一応画面は映してチケットはこれでと
-先週の段階でお話自体はしていて
-あと一部やってもらっているものはあると
-できる限りの説明はして
-改めて説明があったらあってないもあるので
-いいですか
-一応おきゆきさんにお願いしているのは
-期日が12月4日のリソース
-これがお願いしたい内容になるので
-このリソースを
-このリソースを
-まずTPA以外は
-リソースを基本は削除するという方針だと思っているので
-クラウドフォーメーションのスタックがあるのかないのか
-というところをまた調べてもらって
-そこは終わっていると
-クラウドフロントとコグニットも調べてもらって
-結果は堀内さんに送ってもらったけど
-私が見ると切れてないと
-30、30ってちゃんと言ってみてなくて
-多分いらないんだろうと思ってるんですけど
-という感じですかね
-クラウドウォッチ
-これはユーザープールが
-何もユーザーいないんで
-いらないってことで
-使っている気配がないってことですかね
-クラウドフロントはあんまり見てないけど
-ちょっとね
-だいたいドメインを見ると
-意味では何か分かりそうな気がする
-だいたいドメイン
-なんかクラウドフロントって
-なんかドメイン何にするみたいなことは
-せんせく情報って
-思ってますね
-えっと
-クラウドフォーメーション
-もうあれなんてAI使えないから
-フォントが全然ログに来てないんだよね
-最近ログインして
-企画を調べることが仕上がってたから
-仕方ないし
-えっと
-えっと
-パティオンインフォミュースサムネ
-パティオンでね
-しかももういなく
-なんか始まってみたいな気がするんで
-なんかいらないんですよね
-うんうん
-うんうん
-オッケーオッケー
-じゃあワールドはもう全消しするで
-いいと思う
-はい
-あれ?
-DFC-L EXT-ELEVYと
-DFC-L EXT-ELEVYはもう使ってないよね
-それだけやっちゃったじゃん
-ワールドテストかけて使ってないかだけが気になったけど
-そこは最後に長嶺さんにも聞いてみようか
-あーあの確かにDとT
-えっと
-大丈夫だと思うんだけどね
-なんか調べた時に
-まあ調べたような気もするね
-おーすぐ忘れていく
-おーすぐ忘れていく
-おーすぐ忘れていく
-えーと
-こういう感じです
-でまあTPAはセキュリティグループを
-修正する方向とっていうなので
-あれ?読むな
-えーと0.0.0.0を外すような感じにします
-えーと0.0.0.0を外すような感じにします
-あれ?読むな
-削除が終わってセキュリティグループの変更が終わった時点で
-12月4日分までは完了すると
-これがこのチケットの依頼
-説明はして実際にやってもらっているところがあるという状況です
-それとは別に旧TPA環境のALPのセキュリティグループに
-ユニシスがある
-これも一応今週ぐらいでやるとは言っているので
-IPはBOのACLを見て入っているやつら
-なんかPC
-FCLを見ているやつら
-FCLを見ているやつら
-FCLってなってますけど
-FCLは別のお客さんだと思う
-別のお客さん?
-はい
-じゃあこれだけ
-FCLはFCLだけ入れてていいと思ったけど
-PCFCLも入れていい
-なんかワールドとティンパンだけみたいな感じだったかな
-どこに?
-なんかメールに
-ワールドティンパンユニシスでお願いしますみたいな
-じゃあそうしましょうか
-わかりました
-はい
-でまぁこれはALPは4つあるけどセキュリティグループは同じものなんで1個変更しちゃったらそれで完了します
-はい
+踏み台から対象EC2のプライベートIPへSSH接続する場合、ALBやターゲットグループは経由しません。 ターゲットグループ自体を削除しても、登録されたEC2は削除されません。AWS公式
+
+まずAWS CLIで、踏み台からのSSHがSGで許可されているかを確認します。以下はSSHがTCP/22の場合です。リージョンは実環境に合わせてください。
+
+1. サーバー名からEC2・IP・SGを確認する
+
+「踏み台サーバ名」「対象EC2名」は、EC2のNameタグの値に置き換えます。
+# 両サーバーの状態と、各ネットワークインターフェイスのIP・SGを取得する。
+aws ec2 describe-instances \
+  --filters "Name=tag:Name,Values=踏み台サーバ名,対象EC2名" \
+  --region ap-northeast-1 \
+  --query 'Reservations[].Instances[].{Name:Tags[?Key==`Name`]|[0].Value,InstanceId:InstanceId,State:State.Name,VpcId:VpcId,Interfaces:NetworkInterfaces[].{ENI:NetworkInterfaceId,SubnetId:SubnetId,PrivateIPs:PrivateIpAddresses[].PrivateIpAddress,IPv6:Ipv6Addresses[].Ipv6Address,SGs:Groups[].GroupId}}' \
+  --output json --no-cli-pager
+確認する値：
+- State：両サーバーが`running`か。
+- PrivateIPs：踏み台と対象EC2のプライベートIP。
+- SGs：それぞれに付いているSG ID。
+- 同名のEC2が複数あれば、インスタンスID・VPCで対象を特定する。
+2. 両サーバーのSGルールを取得する
+
+取得したSG IDを、カンマ区切りですべて指定します。
+# 踏み台と対象EC2に付いている全SGの、受信・送信ルールを取得する。
+aws ec2 describe-security-group-rules \
+  --filters "Name=group-id,Values=sg-踏み台側のID,sg-対象EC2側のID" \
+  --region ap-northeast-1 \
+  --query 'SecurityGroupRules[].{SG:GroupId,RuleId:SecurityGroupRuleId,IsEgress:IsEgress,Protocol:IpProtocol,FromPort:FromPort,ToPort:ToPort,IPv4:CidrIpv4,IPv6:CidrIpv6,ReferencedSG:ReferencedGroupInfo.GroupId,PrefixList:PrefixListId}' \
+  --output json --no-cli-pager
+次のように判断します。
+確認対象	見る条件
+対象EC2の受信ルール	対象EC2のSGで`IsEgress: false`。TCP/22を、踏み台のSGまたは踏み台のプライベートIPを含むCIDRから許可しているか
+踏み台の送信ルール	踏み台のSGで`IsEgress: true`。対象EC2宛てのTCP/22を許可しているか。全送信許可でも通信は許可される
 
 
+22番単独のルールだけでなく、以下も確認します。
+- Protocol: "-1"：全プロトコルの許可。
+- Protocol: "tcp"または`"6"で、FromPort ≤ 22 ≤ ToPort`：22番を含む範囲の許可。
+- PrefixListに値がある場合：そのリスト内のCIDRも確認が必要。
+3. 「踏み台からのみ」になっているか確認する
+
+対象EC2のすべてのSGについて、SSHを許可する送信元を確認します。複数SGの許可は合算されます。AWS公式：SGルール
+- 0.0.0.0/0や`::/0`からSSHを許可していないか。
+- 踏み台以外のIPや、広いネットワーク範囲からSSHを許可していないか。
+- 踏み台のSGを送信元にしている場合、そのSGを他のサーバーも使っていないか。
+# SSHの送信元として許可された踏み台SGが、他のリソースにも付いていないか確認する。
+aws ec2 describe-network-interfaces \
+  --filters "Name=group-id,Values=sg-踏み台側のID" \
+  --region ap-northeast-1 \
+  --query 'NetworkInterfaces[].{ENI:NetworkInterfaceId,InstanceId:Attachment.InstanceId,PrivateIP:PrivateIpAddress,Description:Description}' \
+  --output json --no-cli-pager
+同じSGが他のEC2にも付いていれば、そのSGを許可するルールは踏み台1台だけへの限定にはなりません。
+
+4. 実際にSSHログインできるか確認する
+
+ここまでで分かるのは、主にSG上の許可状態です。実際の接続には、ルート・ネットワークACL・OSのSSH設定・認証情報も関係します。AWS公式：SSH接続の確認事項
+
+最後は、踏み台サーバー上で実行します。
+# 踏み台から対象EC2のプライベートIPへ、現場で使用しているユーザー・認証方法で接続する。
+ssh -o ConnectTimeout=5 ユーザー名@対象EC2のプライベートIP
+ログインできれば「踏み台から接続可能」を確認できます。「踏み台からのみ」は、対象EC2の全SGの送信元確認と併せて判断してください。
