@@ -1,7 +1,70 @@
-git branch --show-current
+(
+set -e
+cd "$(git rev-parse --show-toplevel)"
+
+test "$(git branch --show-current)" = \
+  "feature/mod_tfcl_rep_bo_bom_mart_remoteip_20261208"
+
+# 追加済みの英語コメントだけを日本語に変更
+python3 - <<'PY'
+from pathlib import Path
+
+replacements = [
+    (
+        "# Trust the frontend ELB subnets.",
+        "# 接続元の差し替えで信じるのは前段の ELB だけ（X-Forwarded-For の偽装を受けない）",
+    ),
+    (
+        "# Remove X-Forwarded-For before mod_proxy adds the client address.",
+        "# 利用者が書いた X-Forwarded-For を捨て、mod_proxy が本当の接続元だけを入れ直す（early は付けない）",
+    ),
+    (
+        "# Remove the client-supplied True-Client-IP header.",
+        "# 前段に CDN が無いので、届いた True-Client-IP は利用者が付けたもの。後段の AP が読むことがあるので捨てる",
+    ),
+]
+
+changes = []
+for name in ("bo", "bom", "mart"):
+    path = Path(
+        f"roles/rep/apache_{name}/templates/tfcl/etc/"
+        f"httpd_{name}/conf.d/3_client.conf.j2"
+    )
+    data = path.read_bytes()
+    for old, new in replacements:
+        old = old.encode("utf-8")
+        new = new.encode("utf-8")
+        if data.count(old) != 1:
+            raise SystemExit(f"STOP: 英語コメントを確認してください: {path}")
+        data = data.replace(old, new, 1)
+    changes.append((path, data))
+
+for path, data in changes:
+    path.write_bytes(data)
+    print(f"日本語コメントへ変更: {path}")
+PY
+
+# 移動元も含めて差分確認
 git diff --check HEAD
 git diff --stat HEAD
-git --no-pager diff HEAD -- \
+git --no-pager diff -M HEAD -- \
+  roles/rep/apache_bo/ \
+  roles/rep/apache_bom/ \
+  roles/rep/apache_mart/
+
+read -r -p "日本語コメントと3ファイル・18行追加を確認したら yes: " answer
+if [ "$answer" != "yes" ]; then
+    echo "編集を残して停止しました。コミット・pushはしていません。"
+    exit 0
+fi
+
+# コミット・push
+git add -- \
   roles/rep/apache_bo/templates/tfcl/etc/httpd_bo/conf.d/3_client.conf.j2 \
   roles/rep/apache_bom/templates/tfcl/etc/httpd_bom/conf.d/3_client.conf.j2 \
   roles/rep/apache_mart/templates/tfcl/etc/httpd_mart/conf.d/3_client.conf.j2
+
+git diff --cached --check
+git commit -m "fix: tfcl BO・BOM・MARTの接続元IPヘッダー偽装対策"
+git push -u origin feature/mod_tfcl_rep_bo_bom_mart_remoteip_20261208
+)
