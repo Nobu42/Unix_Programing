@@ -20,13 +20,14 @@ from pathlib import Path
 import subprocess
 
 addition = [
-    b"# Trust the frontend ELB subnets.",
-    b"RemoteIPInternalProxy {{ vpc.subnet.test_public_elb_subnet1 }} {{ vpc.subnet.test_public_elb_subnet2 }}",
-    b"# Remove X-Forwarded-For before mod_proxy adds the client address.",
-    b"RequestHeader unset X-Forwarded-For",
-    b"# Remove the client-supplied True-Client-IP header.",
-    b"RequestHeader unset True-Client-IP",
+    "# 接続元の差し替えで信じるのは前段の ELB だけ（X-Forwarded-For の偽装を受けない）",
+    "RemoteIPInternalProxy {{ vpc.subnet.test_public_elb_subnet1 }} {{ vpc.subnet.test_public_elb_subnet2 }}",
+    "# 利用者が書いた X-Forwarded-For を捨て、mod_proxy が本当の接続元だけを入れ直す（early は付けない）",
+    "RequestHeader unset X-Forwarded-For",
+    "# 前段に CDN が無いので、届いた True-Client-IP は利用者が付けたもの。後段の AP が読むことがあるので捨てる",
+    "RequestHeader unset True-Client-IP",
 ]
+addition = [line.encode("utf-8") for line in addition]
 
 changes = []
 for name in ("bo", "bom", "mart"):
@@ -88,8 +89,6 @@ git diff --cached --check
 git commit -m "fix: tfcl BO・BOM・MARTの接続元IPヘッダー偽装対策"
 git push -u origin feature/mod_tfcl_rep_bo_bom_mart_remoteip_20261208
 )
-
-
 ※****************※*＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊
 
 git add -- roles/rep/apache_ft/templates/tfcl/ &&
