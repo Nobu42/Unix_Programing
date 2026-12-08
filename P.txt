@@ -36,3 +36,54 @@ SetEnvIfExpr "%{REQ:True-Client-IP} -ipmatch '{{ ip }}'" X_CLIENT_TYPE={{ client
 SetEnvIfExpr "-R '{{ ip }}'" X_CLIENT_TYPE={{ client }}
 ③ 全ファイルを保存し、WSLで差分を確認します。
 git diff HEAD -- roles/rep/apache_ft/files/tfcl/ roles/rep/apache_ft/templates/tfcl/
+
+
+
+
+(
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+python3 - <<'PY'
+from pathlib import Path
+
+base = Path("roles/rep/apache_ft/templates/tfcl/etc/httpd_ft/acl")
+names = [
+    "block_as_evil.j2",
+    "pc_aeon.j2",
+    "pc_fcl.j2",
+    "pc_mash.j2",
+    "pc_mgre.j2",
+    "pc_unisys.j2",
+    "pc_unisys_check.j2",
+    "pc_unisys_wifi.j2",
+    "pc_vender.j2",
+    "pc_world.j2",
+]
+target = b"""SetEnvIfExpr "%{REQ:True-Client-IP} -ipmatch '{{ ip }}'" X_CLIENT_TYPE={{ client }}"""
+
+changes = []
+for name in names:
+    path = base / name
+    if not path.is_file():
+        raise SystemExit(f"STOP: ファイルがありません: {path}")
+    lines = path.read_bytes().splitlines(keepends=True)
+    count = sum(line.strip() == target for line in lines)
+    if count != 1:
+        raise SystemExit(
+            f"STOP: {name}: 対象行が{count}行です。変更していません。"
+        )
+    changes.append((path, b"".join(
+        line for line in lines if line.strip() != target
+    )))
+
+for path, content in changes:
+    path.write_bytes(content)
+    print(f"削除完了: {path.name}")
+PY
+
+if [ "$?" -ne 0 ]; then
+    exit 1
+fi
+
+git diff -- roles/rep/apache_ft/templates/tfcl/etc/httpd_ft/acl/
+)
