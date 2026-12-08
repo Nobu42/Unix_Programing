@@ -1,3 +1,8 @@
+git add -- roles/rep/apache_ft/templates/tfcl/ &&
+git diff --cached --check &&
+git commit -m "fix: tfcl FTの接続元IPヘッダー偽装対策" &&
+git push -u origin feature/mod_tfcl_rep_ft_remoteip_20261208
+
 cd "$(git rev-parse --show-toplevel)" &&
 mkdir -p roles/rep/apache_ft/templates/tfcl/etc/httpd_ft/conf.d &&
 git mv \
