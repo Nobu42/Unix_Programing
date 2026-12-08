@@ -1,4 +1,6 @@
-mkdir -p roles/rep/apache_bo/templates/pfcl/etc/httpd_bo/conf.d
-mkdir -p roles/rep/apache_bom/templates/pfcl/etc/httpd_bom/conf.d
-mkdir -p roles/rep/apache_mart/templates/pfcl/etc/httpd_mart/conf.d
-mkdir -p roles/s_rep/apache_ft/templates/pfcl/etc/httpd_ft/conf.d
+git add -A -- roles/rep/apache_{bo,bom,mart}/{files,templates}/pfcl/ roles/s_rep/apache_ft/{files,templates}/pfcl/
+git diff --cached --check
+git diff --cached
+
+git commit -m "【FCL本番】XFF対応_#135866_BO・BOM・MART・s_rep" &&
+git push -u origin feature/mod_pfcl_rep_bo_bom_mart_s_rep_remoteip_20261208
