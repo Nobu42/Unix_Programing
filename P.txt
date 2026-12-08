@@ -4,3 +4,35 @@ git mv \
   roles/rep/apache_ft/files/tfcl/etc/httpd_ft/conf.d/3_client.conf \
   roles/rep/apache_ft/templates/tfcl/etc/httpd_ft/conf.d/3_client.conf.j2 &&
 git status --short
+
+
+
+今回はVS Codeで編集するのが分かりやすいです。 WSLのターミナルで、リポジトリの先頭に戻って開きます。
+cd "$(git rev-parse --show-toplevel)" && code .
+① 移動した次のファイルを開きます。
+roles/rep/apache_ft/templates/tfcl/etc/httpd_ft/conf.d/3_client.conf.j2
+既存の RemoteIPHeader X-Forwarded-For のすぐ下に、以下を追加してください。既存のほかの行は残します。
+# Trust the frontend ALB subnets.
+RemoteIPInternalProxy {{ vpc.subnet.test_public_elb_subnet1 }} {{ vpc.subnet.test_public_elb_subnet2 }}
+# Remove X-Forwarded-For before mod_proxy adds the client address.
+RequestHeader unset X-Forwarded-For
+# Remove the client-supplied True-Client-IP header.
+RequestHeader unset True-Client-IP
+② 次のディレクトリにある、指定の10ファイルを編集します。
+roles/rep/apache_ft/templates/tfcl/etc/httpd_ft/acl/
+block_as_evil.j2
+pc_aeon.j2
+pc_fcl.j2
+pc_mash.j2
+pc_mgre.j2
+pc_unisys.j2
+pc_unisys_check.j2
+pc_unisys_wifi.j2
+pc_vender.j2
+pc_world.j2
+各ファイルから、次の行だけを削除します。
+SetEnvIfExpr "%{REQ:True-Client-IP} -ipmatch '{{ ip }}'" X_CLIENT_TYPE={{ client }}
+こちらの -R の行は残してください。
+SetEnvIfExpr "-R '{{ ip }}'" X_CLIENT_TYPE={{ client }}
+③ 全ファイルを保存し、WSLで差分を確認します。
+git diff HEAD -- roles/rep/apache_ft/files/tfcl/ roles/rep/apache_ft/templates/tfcl/
