@@ -1,6 +1,3 @@
-aws ec2 describe-network-interfaces \
-  --region ap-northeast-1 \
-  --filters "Name=group-id,Values=$efs_source_sgs" \
-  --query 'NetworkInterfaces[].{ENI:NetworkInterfaceId,IP:PrivateIpAddress,Type:InterfaceType,InstanceId:Attachment.InstanceId,Description:Description}' \
-  --output json \
-  --no-cli-pager
+EFSのマウント状態と中身を確認し、その結果を反映して削除手順書を作成します。
+調査のため、チケット記載のBBTサーバ（tocsbbt001）を一時起動して接続してもよろしいでしょうか。起動・接続の既存手順と、自動起動するバッチ等の注意点があればご共有をお願いします。調査後は停止に戻す想定です。
+今回は確認と手順書作成まで進め、削除実行は別途とします。
