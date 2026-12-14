@@ -1,7 +1,10 @@
-mkdir -p ebs-investigation
+python3 - <<'PY'
+import json
 
-aws ec2 describe-volumes \
-  --region ap-northeast-1 \
-  --output json \
-  --no-cli-pager \
-  > ebs-investigation/volumes_966469509938_ap-northeast-1.json
+with open("ebs-investigation/volumes_966469509938_ap-northeast-1.json") as f:
+    volumes = json.load(f)["Volumes"]
+
+print("EBS総数:", len(volumes))
+print("未接続:", sum(v["State"] == "available" for v in volumes))
+print("接続中:", sum(v["State"] == "in-use" for v in volumes))
+PY
