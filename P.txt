@@ -1,8 +1,17 @@
-aws ec2 describe-security-groups \
+efs_source_sgs=$(aws ec2 describe-security-groups \
   --region ap-northeast-1 \
-  --group-ids \
-    sg-019ea9277893b0df9 \
-    sg-0d61de307ef19e10d \
-  --query 'SecurityGroups[].{GroupId:GroupId,InboundRules:IpPermissions}' \
-  --output json \
-  --no-cli-pager
+  --group-ids sg-0d61de307ef19e10d \
+  --query "join(',', SecurityGroups[].IpPermissions[].UserIdGroupPairs[].GroupId)" \
+  --output text \
+  --no-cli-pager)
+
+if [ -n "$efs_source_sgs" ] && [ "$efs_source_sgs" != "None" ]; then
+  aws ec2 describe-instances \
+    --region ap-northeast-1 \
+    --filters "Name=network-interface.group-id,Values=$efs_source_sgs" \
+    --query 'Reservations[].Instances[].{Name:Tags[?Key==`Name`]|[0].Value,InstanceId:InstanceId,State:State.Name,IP:PrivateIpAddress}' \
+    --output table \
+    --no-cli-pager
+else
+  printf '送信元SGを取得できませんでした。\n'
+fi
