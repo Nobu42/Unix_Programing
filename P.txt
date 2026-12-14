@@ -1,13 +1,6 @@
-python3 - <<'PY'
-import json
-
-with open("ebs-investigation/volumes_966469509938_ap-northeast-1.json") as f:
-    volumes = json.load(f)["Volumes"]
-
-print("VolumeId\tGiB\tType\tName")
-for v in sorted(volumes, key=lambda v: v["VolumeId"]):
-    if v["State"] == "available":
-        tags = {t["Key"]: t["Value"] for t in v.get("Tags", [])}
-        print(v["VolumeId"], v["Size"], v["VolumeType"],
-              tags.get("Name", "(なし)"), sep="\t")
-PY
+aws ec2 describe-instances \
+  --region ap-northeast-1 \
+  --filters "Name=tag:Name,Values=sfclfap001" \
+  --query 'Reservations[].Instances[].{InstanceId:InstanceId,State:State.Name,Volumes:BlockDeviceMappings[].Ebs.VolumeId}' \
+  --output json \
+  --no-cli-pager
