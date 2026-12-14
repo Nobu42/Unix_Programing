@@ -4,7 +4,10 @@ import json
 with open("ebs-investigation/volumes_966469509938_ap-northeast-1.json") as f:
     volumes = json.load(f)["Volumes"]
 
-print("EBS総数:", len(volumes))
-print("未接続:", sum(v["State"] == "available" for v in volumes))
-print("接続中:", sum(v["State"] == "in-use" for v in volumes))
+print("VolumeId\tGiB\tType\tName")
+for v in sorted(volumes, key=lambda v: v["VolumeId"]):
+    if v["State"] == "available":
+        tags = {t["Key"]: t["Value"] for t in v.get("Tags", [])}
+        print(v["VolumeId"], v["Size"], v["VolumeType"],
+              tags.get("Name", "(なし)"), sep="\t")
 PY
