@@ -1,6 +1,8 @@
-aws efs describe-mount-targets \
+aws ec2 describe-network-interfaces \
   --region ap-northeast-1 \
-  --file-system-id fs-249d6104 \
-  --query 'MountTargets[].{MountTargetId:MountTargetId,IP:IpAddress,VpcId:VpcId,ENI:NetworkInterfaceId,State:LifeCycleState}' \
+  --network-interface-ids \
+    eni-0888b9db03c8d7e9d \
+    eni-0eb6706d762e110cf \
+  --query 'NetworkInterfaces[].{IP:PrivateIpAddress,SecurityGroups:Groups}' \
   --output json \
   --no-cli-pager
