@@ -1,8 +1,8 @@
-aws ec2 describe-network-interfaces \
+aws ec2 describe-security-groups \
   --region ap-northeast-1 \
-  --network-interface-ids \
-    eni-0888b9db03c8d7e9d \
-    eni-0eb6706d762e110cf \
-  --query 'NetworkInterfaces[].{IP:PrivateIpAddress,SecurityGroups:Groups}' \
+  --group-ids \
+    sg-019ea9277893b0df9 \
+    sg-0d61de307ef19e10d \
+  --query 'SecurityGroups[].{GroupId:GroupId,InboundRules:IpPermissions}' \
   --output json \
   --no-cli-pager
