@@ -7,6 +7,5 @@ aws cloudwatch get-metric-statistics \
   --end-time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   --period 60 \
   --statistics Sum \
-  --query 'sort_by(Datapoints, &Timestamp)[].{Time:Timestamp,Connections:Sum}' \
-  --output table \
+  --output json \
   --no-cli-pager
