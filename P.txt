@@ -1,7 +1,6 @@
-aws efs describe-file-systems \
+aws efs describe-mount-targets \
   --region ap-northeast-1 \
   --file-system-id fs-249d6104 \
-  --query 'FileSystems[0].{Id:FileSystemId,State:LifeCycleState}' \
+  --query 'MountTargets[].{MountTargetId:MountTargetId,IP:IpAddress,VpcId:VpcId,ENI:NetworkInterfaceId,State:LifeCycleState}' \
   --output json \
-  --no-cli-pager 2>&1
-printf '終了コード=%s\n' "$?"
+  --no-cli-pager
