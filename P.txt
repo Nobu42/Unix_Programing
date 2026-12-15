@@ -1,3 +1,5 @@
+# 指定したマウント先について、最新のマウント成功ログを表示する
+sudo grep -F 'Successfully mounted' /var/log/amazon/efs/mount.log | grep -F '/mnt/efs' | tail -n 1
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ■ OCSテスト環境：EFS内容調査手順書
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
