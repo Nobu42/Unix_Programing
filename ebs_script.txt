@@ -5,7 +5,6 @@ aws ec2 describe-volumes \
   --output json \
   --no-cli-pager
 ----------------------------------------------------------------------
-
 python3 - <<'PY'
 import json
 
