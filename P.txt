@@ -1,186 +1,409 @@
-AWS DMS インスタンス単独削除・停止可否・料金の調査回答
-調査日：2026年12月15日
-対象：WOS / ap-northeast-1 / Redmine #117563
-資料記載のAWSアカウントID：927342202835
-対象方式：プロビジョンド型DMSレプリケーションインスタンス
-資料の画像とAWS公開資料に基づく回答。実環境への照会・変更・削除は未実施。
+DMSレプリケーションインスタンス5台 削除調査と作業手順書案
+作成日 2026年12月15日
+対象アカウント WOS
+資料記載のアカウントID 927342202835（作業前にSTSと正式なアカウント一覧で照合）
+関連チケット Redmine #117563
+対象リージョン ap-northeast-1 東京
+操作方針 調査はAWS CLI 削除はAWSマネジメントコンソール
+状態 追加調査と削除範囲の確定前
+単独削除・停止可否・料金の回答は「DMS単独削除と料金の調査回答.txt」を参照。
 
-1 結論
+1 現時点の結論
 
-・関連タスクが残っているインスタンスは削除できない。タスクの停止だけでは不十分で、関連タスクを先に削除する必要がある。[1][2]
-・エンドポイントは残したままインスタンスを削除できる。インスタンス削除とエンドポイント削除は別操作である。[1][3]
-・タスクが停止中でも、availableのインスタンスを保持している間の容量料金は継続する、というのが時間課金方式からの判断である。[4]
-・プロビジョンド型インスタンスを一時停止して課金を止める操作は公開APIにない。不要なインスタンスの利用を終了する方法は削除である。[1][5]
-・5台の削除で、その5台の以後のオンデマンド容量利用は終了する。ただし、ログ保管や契約上のコミットメントなどを含む関連費用すべてがゼロになるとは限らない。[3][4][8][10]
+5台すべてを「問題なく削除できる」と判断するには、確認が残っている。
+AWS公式では、レプリケーションインスタンスを削除する前に、そのインスタンスに関連する移行タスクを削除する必要がある。停止しているだけでは、この条件を満たさない。[1][2]
 
-2 インスタンス単独削除と依存関係
+画像の調査時点では、以下の状態である。
 
-【公式に明記された事実】
-DeleteReplicationInstanceは、関連する移行タスクを削除済みであることを要求している。[2]
-したがって、stopped・ready・failedのいずれも「関連が残っていてよい」という意味ではない。
-タスクはインスタンスと一緒に自動削除される前提にせず、先に明示的に削除する。
-エンドポイントを削除する場合も、使用するタスクを先に削除する。[3]
+インスタンス名           クラス        状態        関連タスク数  現在の判断
+dmstestins               dms.t3.small  available   17件          タスクの廃止可否を確認
+dmstestins2              dms.t3.small  available   41件          タスクの廃止可否を確認
+dmstestins3              dms.t3.small  available    1件          タスクの廃止可否を確認
+fcl-prod-fullload-1       dms.t3.small  available    0件          先行して判断できる候補
+fcl-prod-fullload-2       dms.t3.small  available    0件          先行して判断できる候補
 
-【今回の適用】
-画像の調査時点では、次の状態。
-dmstestins：17件、dmstestins2：41件、dmstestins3：1件。
-この3台は、関連タスク59件の扱いを決める必要がある。
-fcl-prod-fullload-1、fcl-prod-fullload-2は関連タスク0件。
-この2台は、最新状態と将来利用・管理元を確認できれば、インスタンスだけの削除候補になる。
+タスク0件の2台も、現在の件数、今後の利用予定、管理元、自動処理からの参照を確認してから削除を判断する。
+名称に「fcl」が含まれていても、今回の対象アカウントは利用者指定のWOSである。名称からアカウントを推定しない。
+この資料の作成時点ではAWS実環境への最新照会および変更は行っていない。
 
-タスクを残したい場合は別のインスタンスへ移動する選択肢もある。ただし、移動先の要件・容量・タスク状態を満たす必要があり、移動先インスタンスの料金は残る。全59件を削除対象5台の外へ移動できるかは未確認。[11]
-タスクをインスタンスから切り離し、所属先なしで保存する方針ではない。
+2 画像から読み取れた調査結果
 
-3 タスク状態と削除順序
+2.1 タスクとエンドポイント
 
-stopped 50件：停止理由と再開予定を確認してから廃止判断する。
-ready 6件：未実行の予定タスクでないか確認する。
-failed 3件：障害対応や再実行が必要なタスクでないか確認する。
-いずれも現時点の画像ではrunningではないため、調査目的で起動してから停止する必要はない。
-削除直前にrunningなどへの変化を検知した場合は、利用状況を再確認する。
+・タスクは59件。stopped 50件、ready 6件、failed 3件、running 0件。
+・タスクの今後の利用予定は未確認で、停止中のタスクを削除可能とは判断していない。
+・エンドポイントは21件。SOURCE 8件、TARGET 13件。全件Oracle、状態はactive。
+・21件のうち20件は、提示されたタスク一覧との関連が確認されている。
+・mfcl-mfcldbu-dms-tgt001-target は、その一覧では関連タスクが確認されていない。
+・接続先DBへの影響、今後の利用予定は未確認。
 
-公式のDeleteReplicationTaskにはInvalidResourceStateFaultが定義されている。今回確認した公式APIページには、削除可能な状態の完全な一覧は記載されていないため、「この3状態なら無条件に必ず成功する」とは断定しない。[12]
+available はインスタンスの状態、active はエンドポイントの状態であり、タスクが稼働している証拠にはならない。
+stopped も移行成功の証明にはならない。MigrationType、StopReason、エラー、テーブル統計、利用者側の受入結果を確認する。[3][4]
 
-全廃止の場合の作業順序案：
-1. 廃止対象の確定、設定・再作成に必要な情報の保存。
-2. 実行中の対象タスクがあれば、利用者と調整して停止し、停止完了を確認。
-3. 対象タスクを削除し、削除完了を確認。
-4. 関連タスク0件を再確認し、対象インスタンスを削除。削除完了を確認。
-5. 他用途からの参照がない、廃止対象エンドポイントを削除。
-6. SG、ログ、シークレットなどは、対象・保存要件・管理元を別途確認して扱う。
-タスクの後であれば、インスタンスとエンドポイントの間に必ずこの順番でなければならないという依存関係を示すものではない。[1][3]
+2.2 セキュリティグループ
 
-4 料金について
+・名前 mFCLDMSIns_sgrp
+・ID sg-06306709576700e4a
+・VPC vpc-8f6faee8
+・5台が共通利用。調査時点で使用ENIは5件、すべてDMSNetworkInterface、in-use。
+・DMS以外のENIによる使用は、実施済み調査では確認されていない。
+・他SG 3件から計4ルールで参照されている。
+  sg-04689fc014a3b5ebb  Inbound 1件 Outbound 1件
+  sg-0555199184f4173bc  Inbound 1件
+  sg-00e76a9a944edf733  Inbound 1件
 
-【公式に確認した課金方式】
-オンデマンドは移行容量の時間課金。T3はCPUクレジットの追加料金があり、付属容量を超えるストレージにも料金がある。タスク数・エンドポイント数に対する独立した保有料金は料金表に掲載されていない。[4]
+2.3 CloudFormation
 
-【課金方式に基づく判断】
-・タスク停止だけではインスタンスが解放されないため、availableのインスタンス料金は継続する。
-・インスタンス削除完了後は、そのインスタンスの以後の容量利用は終了する。
-・エンドポイント設定を残すだけのDMS保有料金はないと判断できる。ただし、これは料金表に基づく判断であり、「エンドポイントは無料」という直接的な記述を今回確認できたわけではない。
-・タスクについても件数単位の保有料金は掲載されていないが、タスクを残す先のインスタンスが必要なので、「タスクだけ残してインスタンス料金をゼロにする」という構成にはできない。[2][4]
+・SG本体は M-SecurityGroupStack-Base で管理されている。
+  論理ID mFCLDMSInsSecurityGroup
+  画像上のスタック状態 UPDATE_COMPLETE
+  同じスタックはSGを12件管理している。
+・DMS用SGの通信ルールは M-SecurityGroupStack-mFCLDMSIns で管理されている。
+  画像上ではEgress 8件、Ingress 2件、UPDATE_COMPLETE。
+・インスタンス5台のCFn関連タグは未検出。
+・検索対象とした完了状態のスタックからAWS::DMS::*は未検出。
+・インスタンス名とARNによる検索はValidationError。
 
-削除後も残り得る費用（実際の有無は未調査）：
-・CloudWatch Logs：ログが残れば保管料金が発生し得る。ログは既定で無期限保管。[8][9]
-・CloudWatchアラーム等：残した監視リソースの料金。[8]
-・保存したS3データ、Secrets Manager、KMSカスタマーマネージドキー、NAT Gateway、VPCインターフェイスエンドポイント、接続先DBなど：残るサービスの料金を別途確認。[13][17]
-・Database Savings Plans等の契約がある場合：対象インスタンス削除が契約の解約にはならない。Savings Plansの時間単位コミットメントは利用がなくても契約期間中継続する。[10][14]
+以上は「DMS本体、タスク、エンドポイントのCFn管理を確認できなかった」という記録である。「CFn管理ではない」とはまだ確定していない。
+タグの伝播はリソース種別により異なり、タグなしだけでは非管理の根拠にできない。ValidationErrorは引数の組合せなどでも発生するため、実行コマンドとエラー全文が必要である。[7][8]
 
-DMSエンドポイントは接続設定であり、時間課金されるVPCインターフェイスエンドポイントとは別物。
-ログ等がDMS削除に連動して必ず残る／必ず消えるとはせず、削除前後に実リソースを確認する。
-過去の使用分・CPUクレジット等の後日計上は、削除後の新規利用とは分けて確認する。
-厳密な課金停止時刻、削除処理中の課金境界、WOSの割引契約、実請求額・削減額は未確認。
+3 削除範囲の決め方
 
-5 インスタンス自体の停止可否
+現時点では、以下の区分で調査し、区分ごとに削除対象を確定する。
 
-【公開APIで確認した事実】
-・StopReplicationTaskはタスクを停止する操作。[6]
-・StopReplicationはDMS Serverless用であり、今回の5台を停止する操作ではない。[7]
-・プロビジョンド型インスタンスには再起動と削除の操作があり、StopReplicationInstanceという操作は公開API一覧にない。[5]
+A レプリケーションインスタンス5台
+  1台ごとに将来不要、管理元確認、関連タスク0件、構成保存を満たすこと。
+  タスク0件の2台だけ先行する案も選べる。他の3台が保留でも個別判断できる。
 
-【上記仕様に基づく判断】
-EC2の停止・再開に相当する、プロビジョンド型DMSインスタンスの一時停止による節約はできない。課金対象の容量を解放するには削除する。
-「インスタンス停止不可」と直接断言する公式本文は、今回の調査では確認できていないため、公開API仕様に基づく判断として記載する。
-再起動は停止したままにする操作ではなく、料金停止策として扱わない。
+B 関連タスク59件
+  1件ごとに「廃止」「維持」「移動」「未確定」を記録する。
+  59件すべてが不要とは扱わない。いずれかが維持または未確定なら、そのタスクが残るインスタンスの削除は保留する。
+  維持が必要なタスクには、別インスタンスへの移動という選択肢がある。移動先の容量、DMSバージョン、タスク状態などの条件を確認する。移動する場合は別途移行手順を作成する。[6]
 
-6 A案・B案・補足案の比較
+C エンドポイント21件
+  インスタンス削除の前提として全件削除する必要はない。[1]
+  追加削除する場合は、通常タスクとDMS Serverlessの設定からの参照、共用、再利用、管理元を確認する。
+  提示されたタスク一覧で参照0件の1件も、これだけでは削除可能とは断定しない。
 
-A案：タスク59件・エンドポイント21件を現状のまま残し、5台のみ削除
-実現可否：現状の関連付けのままでは不可。[2]
-事前操作：実現するならタスクを別インスタンスへ移動する必要がある。[11]
-残るもの：移動したタスク、エンドポイント、移動先インスタンス、SG等。
-残る費用：移動先のインスタンス利用料、ログ等。5台だけの削除で総費用ゼロにはならない。
-注意点：移動可否と移動先を確認する必要があり、当初の「5台だけ削除」とは操作範囲が変わる。
+D DMS用SGと関連ルール
+  インスタンス削除の前提としてSGを削除する必要はない。[1]
+  後続整理として扱う場合、ENI、他SGからの参照、VPC関連付け、CFn依存関係を確認する。[11]
+  M-SecurityGroupStack-Baseは他のSGも管理するため、スタック全体の削除は実施しない。
 
-B案：5台・タスク59件・エンドポイント21件をすべて削除
-実現可否：各リソースの廃止が確定し、他用途の参照がなければ技術的に可能。[1][3]
-事前操作：設定保存、タスク廃止判断、他タスクやServerless等からのエンドポイント参照確認。
-残るもの：別途削除しないSG、ログ、シークレット、ネットワーク、接続先DB等。
-残る費用：上記の有料リソース・契約。DMS3種の削除だけで関連費用全部の停止は保証しない。
-注意点：再利用時にはタスク・エンドポイントを再作成し、認証・接続・CDC継続条件を再確認。
+E その他の関連資源
+  CloudWatch Logs、アラーム、イベント通知、サブネットグループ、IAMロール、KMSキー、Secrets Manager、証明書、Oracle側のユーザーやログ設定を棚卸しする。
+  共用・保持要件を確認するまでは削除対象に含めない。DB本体や移行済みテーブルの削除は本手順の対象外とする。
 
-補足案：タスク59件と5台を削除し、エンドポイント21件は残す
-実現可否：タスク廃止が確定すれば可能。[1][3]
-事前操作：タスク設定等の保存と削除、関連タスク0件の確認。
-残るもの：エンドポイント、SG、ログ等。
-残る費用：ログ等の関連費用。エンドポイント設定の保有料金は上記4の判断による。
-注意点：インスタンス容量の削減を主目的にする場合の比較候補。再開にはインスタンスとタスクの再作成が必要。
+4 追加調査で確定する事項
 
-現時点の提案：まずタスク0件の2台の廃止可否を確認する。残り3台は59件の利用予定を確認し、B案または補足案を選ぶ。提案であり、削除対象の確定ではない。
+4.1 接続先と現在の構成
 
-7 削除方法と確認事項
+・WOSの12桁のアカウントIDを管理台帳から確認し、sts get-caller-identity のAccountと照合する。
+・実行主体のArn、調査日時、ap-northeast-1を記録する。
+・5台を名前だけでなくARNで特定し、最新のクラス、エンジンバージョン、配置、IP、VPC、SG、サブネットグループ、Multi-AZ、ストレージ、KMS、タグを保存する。
+・全タスクを取得し、対象5台のARNで関連付ける。現在の59件と一致するか確認する。
+・調査の途中で作成、移動、実行、更新などが発生した場合、差分を確認し直す。
 
-今回の実作業方針はAWSコンソールで削除する。以下は対象確定後の手順概要。
-1. WOS（927342202835）と東京リージョンを確認。
-2. DMSの「データベース移行タスク」で廃止対象を選択し削除。削除完了を確認。
-3. 「レプリケーションインスタンス」で対象を選択し「削除」、確認画面で削除。
-4. 対象が一覧から消えたことを確認。CLIでも同じARNが取得されないことを確認。
-5. エンドポイントも対象の場合は、参照がないことを再確認して別途削除。[1][3]
-CloudFormation管理が判明した場合は、管理テンプレートから対象を除く変更として手順を見直す。
+4.2 59タスクの用途と廃止判断
 
-参考CLI構文（調査回答用。今回の実施方法はコンソール）：
-aws dms delete-replication-instance \
-  --region ap-northeast-1 \
-  --replication-instance-arn '<確認済みの対象インスタンスARN>'
-ARNには実際のrepリソースARNを指定する。インスタンス名だけでは指定できない。[1]
+各タスクについて次を一覧化する。
+  タスク名、ARN、インスタンス名とARN
+  ソースとターゲットのエンドポイント名とARN
+  MigrationType、Status、StopReason、LastFailureMessage
+  作成日時、開始日時、停止日時
+  FullLoadProgressPercent、TablesLoaded、TablesLoading、TablesQueued、TablesErrored
+  TableMappings、ReplicationTaskSettings、RecoveryCheckpoint
+  業務用途、所有者、今後の再実行予定、代替手段、廃止判断者と判断日
 
-削除前：最新のタスク関連、利用予定、管理元、エンドポイント参照、設定保存、再作成方法を確認。
-削除後：対象ARNの消失、残すリソースの維持、関連ログ等の残存、請求明細の変化を確認。
-Billingの反映には遅延があるため、削除直後の料金表示だけでは判断しない。[10]
+判定時の確認例
+・stopped 50件：正常完了、手動停止、CDC一時停止などの理由を区別する。
+・ready 6件：今後開始する予定のタスクか、不要な準備済み設定かを確認する。
+・failed 3件：失敗したまま不要なのか、再試行・調査・証跡保持が必要かを確認する。
+・full-load：必要なデータがロードされ、利用側で受け入れ済みかを確認する。
+・cdc / full-load-and-cdc：将来も変更同期が必要か、未反映分を廃棄してよいかを確認する。
 
-失われる情報と再作成：
-タスク設定・TableMappings、インスタンス設定、エンドポイント設定、タグ、必要な統計とRecoveryCheckpointを保存する。
-設定JSONの保存はタスク実行状態の完全バックアップではない。Describeの出力全体をCreate入力へそのまま渡す方式でもない。[15]
-新規作成ではARNやIPアドレス等が変わり得る。秘密情報の再設定、接続条件と権限の再確認が必要。
-CDCの継続可否は開始位置とソースDBのログ保持などに依存し、チェックポイントを保存しただけでは再開を保証できない。[16]
-接続先DBの削除は今回のDMS削除とは別作業であり、この資料では対象としない。[3]
+最終停止日時や「実行中0件」は利用状況の材料であり、将来不要という業務判断を代替しない。
+テーブル統計のLastUpdateTimeは統計レコードの更新日時であり、DBテーブルの最終更新日時ではない。[5]
 
-8 未確認事項
+4.3 起動元と運用上の依存
 
-・実環境の最新状態、削除承認、59件の将来利用、移行結果の業務上の受入状況。
-・DMS本体・タスク・エンドポイントのCloudFormation等の管理元。
-・エンドポイントの他用途利用と、ログ等の保存義務・保持期間。
-・Single-AZ/Multi-AZ、追加ストレージ、実請求額、Savings Plans等の契約と実削減額。
-・今回確認した公式資料に明文のない事項は、該当箇所で判断または未確認として記載した。
+構築・運用担当者と、以下の設定やリポジトリを調べる。
+・EventBridgeルール、EventBridge Scheduler、Step Functions、Lambda
+・バッチサーバー、cron、ジョブ管理製品、運用スクリプト、CI/CD
+・インスタンス名、タスク名、ARN、エンドポイントARNを指定した設定
+・DMSの開始、再開、再作成を行う処理
+・監視アラーム、通知先、障害時の再開手順
 
-9 AWS公式資料
+CloudTrailのStartReplicationTask等の操作履歴も補助証跡にできる。ただし、検索可能期間内に履歴がないことだけでは、起動元や利用予定がないとは判断しない。
+起動処理が見つかった場合、削除対象の確定後に担当者と停止・修正方法を決める。今回の調査コマンドでは停止・変更しない。
 
-[1] Deleting a replication instance（削除条件、コンソール、CLI）
+4.4 CloudFormation等の管理元
+
+・完了状態だけでなく、失敗、ロールバック中、更新中等を含む現存スタックを列挙する。
+・ネストしたスタックも確認し、各StackIdにlist-stack-resourcesを実行する。
+・CLIの自動ページングを無効にしない。取得失敗・権限不足を「該当なし」と扱わない。[9][10]
+・AWS::DMS::ReplicationInstance、AWS::DMS::ReplicationTask、必要に応じEndpoint等のPhysicalResourceIdを実リソースのARNと照合する。
+・対象ARNでdescribe-stack-resourcesを使う場合、--physical-resource-idと--stack-nameを同時指定しない。過去のValidationErrorは原文で原因を判別する。[8]
+・CFnの直接管理が見つからなくても、Custom Resource、Terraform、独自スクリプトや構築台帳を確認する。
+
+管理元がCFn等だった場合、本書のDMSコンソール直接削除手順は採用しない。管理元の変更手順とChange Set等による影響確認に切り替える。
+
+4.5 保存と再作成の要件
+
+削除前に次を、アクセス制限された作業証跡保管先へ保存する。
+・インスタンス構成、タグ、サブネットグループ構成
+・タスクの全設定、TableMappings、RecoveryCheckpoint、状態、統計、エラー
+・必要なタスクログと評価結果。保存先、保持期限、閲覧権限を記録する。
+・ソース／ターゲットのエンドポイント設定とタグ
+・SGとルール、管理テンプレート、関連するIAM・KMS・Secrets等の参照先
+・再作成が必要になった場合に必要な接続資格情報の安全な入手方法
+
+設定保存にはdescribe-replication-tasksの設定を含む出力を使う。--without-settingsは付けない。[3]
+JSON保存は構成を再作成するための資料であり、元の実行状態やDBデータを丸ごと復元するバックアップではない。Describeの応答をそのままCreateの入力にはできない。[14]
+CDCを再開するには、適切な開始点、ソース側の必要ログ、ターゲットの整合性等が必要になる。RecoveryCheckpointの保存だけで、欠損のない再開や復旧時間は保証できない。[14][15]
+再作成後はARNやIPが変わる可能性を踏まえ、参照元、接続許可、監視も再確認する。
+
+5 作業開始前の確定欄
+
+WOSアカウントID              927342202835（資料記載。実接続先の照合は未実施）
+実施予定日時と時間帯          未記入
+作業者／確認者                未記入
+関連チケット                  Redmine #117563（変更実施の承認状況は未確認）
+対象インスタンス名とARN       未確定
+削除するタスク名とARN         未確定
+保留・維持・移動するタスク     未確定
+エンドポイントの扱い          未確定
+SGと関連ルールの扱い          未確定
+証跡保管先と保持期限          未確定
+影響を確認するDBと業務機能    未確定
+監視項目と観察時間            未確定
+削除待ちの上限時間            未確定
+業務担当者の廃止判断          未確認
+管理元の確認結果              未確認
+レビュー／実施承認            未取得
+
+本書の「確認」「承認」は将来の作業条件であり、既に完了した事実を表すものではない。
+
+6 削除作業手順 コンソール操作
+
+適用条件
+・削除対象と保持対象が、名前とARNで確定していること。
+・業務上の廃止判断、管理元確認、設定保存、手順レビューが完了していること。
+・DMSコンソールから直接削除する管理方式で問題がないこと。
+・CFn管理リソースと判明した場合は、対応する管理元変更手順を別途確定すること。
+
+6.1 事前確認
+
+操作
+1. WOSの対象ロールでAWSコンソールにログインする。
+2. 12桁のアカウントIDと東京リージョンを確認する。
+3. AWS DMSコンソールを開く。
+   https://console.aws.amazon.com/dms/v2/
+4. 削除対象一覧と、画面の名前・ARNを照合する。
+5. 別添CLIで最新構成とタスク状態を再取得し、保存済みの一覧からの差分を確認する。
+6. 対象を操作する自動ジョブが作業中に起動しないことを、決めた運用方法で確認する。
+
+期待結果
+アカウント、リージョン、対象ARN、状態が確定済み手順書と一致する。
+
+中止条件
+対象の追加・移動、未承認タスク、想定外の実行中・遷移中状態、設定差分、管理元不明、証跡不足がある。
+単にrunningを見つけたという理由で、調査の延長として停止操作を行わない。影響と停止可否を再判断する。
+
+6.2 タスク0件のインスタンス
+
+対象候補
+fcl-prod-fullload-1
+fcl-prod-fullload-2
+
+操作
+1. 対象1台のARNに関連するタスクが最新照会でも0件であることを確認する。
+2. AWS DMSの「レプリケーションインスタンス」を開く。
+3. 対象1台を選択し、名前・ARN・クラス・状態を照合する。
+4. 「削除」を選択する。画面構成によっては「アクション」内に表示される。
+5. 確認画面の対象を確認し、画面で求められる確認操作を行って削除を実行する。
+6. 一覧を更新し、削除完了を待つ。
+7. CLIの正常に取得できた最新一覧から、当該ARNがなくなったことを確認する。
+8. 証跡と完了時刻を記録し、次の1台へ進む。
+
+期待結果
+指定したインスタンスだけが削除され、保持対象の構成が維持されている。
+
+6.3 タスクがある3台の関連タスク削除
+
+対象候補
+dmstestins 17件、dmstestins2 41件、dmstestins3 1件。
+実施時には、調査後に確定した最新一覧と件数を使用する。
+
+操作
+1. 1台分の削除対象タスク一覧を開く。タスク名・ARN・親インスタンスARNを照合する。
+2. AWS DMSの「データベース移行タスク」を開く。
+3. 削除対象のタスクを選択し、状態と設定保存の完了を確認する。
+4. 「アクション」から「削除」を選択する。
+5. 確認画面を照合し、削除を実行する。
+6. タスクが一覧から消えたことを確認する。
+7. 承認済み一覧に従い、残りのタスクを順に処理する。
+8. 対象インスタンスARNでCLI照会し、関連タスクが0件になったことを確認する。
+
+補足
+画像時点では対象タスクにrunningはないため、一律に停止処理を追加しない。
+ready、stopped、failedという表示を一括して「正常完了」と扱わない。
+削除できない状態、InvalidResourceStateFault等のエラーになった場合は、対象とエラーを記録して中断する。[16]
+タスクを残したままインスタンスだけを削除する手順にはしない。[1][2]
+
+6.4 関連タスクを除去したインスタンスの削除
+
+操作
+1. 6.3の対象インスタンスについて、関連タスク0件を再確認する。
+2. 6.2のコンソール操作に従い、その1台を削除する。
+3. 削除完了と保持対象への影響を確認してから、次のインスタンスに進む。
+
+タスクを別インスタンスへ移動した場合は、別途確定した移動後確認が完了していることを条件とする。
+
+6.5 作業後確認
+
+1. 削除対象インスタンスとタスクが、正しいアカウント・リージョンの最新一覧に存在しないことを確認する。
+2. APIエラーや権限不足を、空の一覧または削除完了と扱わない。
+3. 保持対象のインスタンス、タスク、エンドポイントが予定どおり残っていることを確認する。
+4. 対象インスタンスが使用していたENIの解放状況を確認する。
+5. エンドポイント、SG、SGルールを今回保持する場合、変更されていないことを確認する。
+6. あらかじめ決めたOracle DB、業務機能、ジョブ、監視の確認を行う。
+7. 作業前後の一覧、コンソール証跡、開始・終了時刻、異常の有無を記録する。
+8. 管理台帳、運用手順、監視対象の更新要否を整理する。
+
+「DMSの削除操作」と「DB本体の削除」は別の操作である。ただし、DMSの再実行・同期経路を失う業務影響は別途確認が必要である。[12]
+
+7 エンドポイントやSGも削除する場合の追加条件
+
+7.1 エンドポイント
+
+・対象を名前とARNで確定し、通常タスクとServerlessからの参照がなく、今後不要であることを確認する。[17]
+・共有利用、管理元、設定保存を確認する。
+・直接管理であれば、DMSの「エンドポイント」で承認済み対象だけを選択し、「アクション」「削除」から実施する。[12]
+・通常タスクが59件ともなくなったことだけを理由に、全21件を一括削除しない。
+・CFn等の管理対象なら、管理元の変更手順で実施する。
+
+7.2 SGと通信ルール
+
+現時点では最新のテンプレート、参照4ルールの管理元、Export/Importが未確定のため、ここでは実行順の設計条件までとする。
+
+1. DMS削除後、対象SGを使用するENIがなくなったことを確認する。
+2. 他SGから対象SGへのInbound・Outboundの参照ルールを再取得する。
+3. 参照元のSG本体を残し、対象SGへの不要な参照ルールだけを除去する変更を用意する。
+4. M-SecurityGroupStack-mFCLDMSInsの全リソース、テンプレート、依存関係を確認する。
+5. M-SecurityGroupStack-Baseでは、対象SGに限定したテンプレート変更を用意する。全体削除はしない。
+6. Export/Import、Ref/GetAtt、パラメーター、ID直書きを調べ、依存を解消する順序を確定する。
+7. Change Setで削除・変更・置換対象を確認し、関係のないSGやルールに影響しないことをレビューする。[13]
+8. 確定したCFn変更手順に従って実施し、スタック状態と実リソースを確認する。
+
+SGに付いたENI、同一VPCの他SGからの参照、追加VPC関連付けが残る場合、SG削除は依存関係エラーになる。[11]
+画像のDMS用SGルール一覧には127.0.0.1/32向けルールもあるため、CFn側のEgress 8件との対応を、最新テンプレートと実ルールIDで照合する。件数差だけで異常とは決めない。
+
+8 異常時の対応と復旧
+
+削除前
+差分、未確認の用途、保存不備、実行中タスク、管理元の不一致が見つかった場合は中断し、削除しない。
+
+削除が開始されない場合
+エラーメッセージ、対象ARN、時刻を記録する。状態を再取得し、原因確認前に繰り返し削除したり、関連資源を追加削除したりしない。
+
+DELETINGが続く場合
+作業前に決めた上限時間を超えたら、状態とイベントを採取して担当者へ連絡する。AWS公式は、削除条件を満たすのに長時間DELETINGが続く場合のサポート問い合わせを案内している。[1]
+DMS管理ENIの強制デタッチや手動削除で解決しようとしない。
+
+削除済みの場合
+削除を取り消して元の資源に戻す手順はない。必要時は保存した構成から再作成を検討する。
+再作成・タスク起動は別の変更作業として実施する。開始点、テーブル準備モード、ソースログ保持、既存ターゲットデータとの整合性を確認してから実行する。
+再作成の準備中に、安易にフルロードやreload-targetを開始しない。ターゲットの既存データを扱う設定の確認が必要になる。
+復旧時間、欠損のないCDC再開、元と同一ARNやIPの復元は保証しない。[14][15]
+
+9 次に行う調査
+
+第一段階では、別添「DMS追加調査コマンド.txt」の接続先確認と基本取得を行う。
+必要な結果は、WOSのアカウント照合、5台の最新情報、59タスクの状態・停止理由・移行方式・最終停止日時である。
+この結果から、タスク0件の2台の先行判断と、残り3台のタスクごとの廃止確認を進める。
+並行して、構築・運用担当者へ今後の利用予定と管理元を確認する。
+生のJSON全体には構成・接続先情報が含まれるため、共有時は必要な要約に限定し、パスワードや秘密情報は含めない。
+
+10 AWS公式の確認先
+
+確認日 2026年12月15日。実施前にも対象操作の仕様と画面を確認する。
+
+[1] Deleting a replication instance
 https://docs.aws.amazon.com/dms/latest/userguide/CHAP_ReplicationInstance.Deleting.html
-[2] DeleteReplicationInstance（関連タスクの事前削除）
+関連タスクの先行削除、コンソール操作、長時間DELETING時の対応。
+
+[2] DeleteReplicationInstance
 https://docs.aws.amazon.com/dms/latest/APIReference/API_DeleteReplicationInstance.html
-[3] Set up replication / Step 5: Clean up AWS DMS resources（各リソースの個別削除）
-https://docs.aws.amazon.com/dms/latest/userguide/CHAP_GettingStarted.Replication.html
-[4] AWS DMS Pricing（課金方式・料金項目）
-https://aws.amazon.com/dms/pricing/
-[5] DMS Actions（公開API一覧）
-https://docs.aws.amazon.com/dms/latest/APIReference/API_Operations.html
-[6] StopReplicationTask
-https://docs.aws.amazon.com/dms/latest/APIReference/API_StopReplicationTask.html
-[7] StopReplication（Serverless専用）
-https://docs.aws.amazon.com/dms/latest/APIReference/API_StopReplication.html
-[8] Amazon CloudWatch Pricing
-https://aws.amazon.com/cloudwatch/pricing/
-[9] Working with log groups and log streams（保持期間）
-https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/Working-with-log-groups-and-streams.html
-[10] AWS公式Knowledge Center：不要リソース・残る費用・Savings Plans
-https://repost.aws/knowledge-center/terminate-resources-account-closure
-[11] Moving a task
+関連タスクがインスタンス削除の前提条件であること。
+
+[3] describe-replication-tasks
+https://docs.aws.amazon.com/cli/latest/reference/dms/describe-replication-tasks.html
+タスク設定、状態、移行方式、RecoveryCheckpoint等の取得。
+
+[4] Monitoring AWS DMS tasks
+https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Monitoring.html
+タスク状態や監視結果の意味。
+
+[5] describe-table-statistics
+https://docs.aws.amazon.com/cli/latest/reference/dms/describe-table-statistics.html
+統計の取得と最終更新日時の意味。
+
+[6] Moving a task
 https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Tasks.Moving.html
-[12] DeleteReplicationTask
-https://docs.aws.amazon.com/dms/latest/APIReference/API_DeleteReplicationTask.html
-[13] AWS Billing：Understanding unexpected charges
-https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/checklistforunwantedcharges.html
-[14] Database Savings Plans pricing
-https://aws.amazon.com/savingsplans/database-pricing/
-[15] Back up an AWS DMS task using the AWS CLI and a JSON processor
+タスクを維持する場合の移動と条件。
+
+[7] AWS CloudFormation resource tags
+https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-properties-resource-tags.html
+リソース種別によるタグ伝播の違い。
+
+[8] DescribeStackResources
+https://docs.aws.amazon.com/AWSCloudFormation/latest/APIReference/API_DescribeStackResources.html
+PhysicalResourceIdによる照会、引数制約、先頭100件の制限。
+
+[9] list-stacks
+https://docs.aws.amazon.com/cli/latest/reference/cloudformation/list-stacks.html
+状態フィルターと一覧取得。
+
+[10] list-stack-resources
+https://docs.aws.amazon.com/cli/latest/reference/cloudformation/list-stack-resources.html
+スタック内リソースの全件取得。
+
+[11] DeleteSecurityGroup
+https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DeleteSecurityGroup.html
+ENI、他SG参照、VPC関連付けに関する削除条件。
+
+[12] Set up replication for AWS DMS Step 5 Clean up AWS DMS resources
+https://docs.aws.amazon.com/dms/latest/userguide/CHAP_GettingStarted.Replication.html
+DMSタスク、インスタンス、エンドポイントと、その他のリソースを個別に削除する例。
+チュートリアルの他サービス削除指示を、そのまま今回の実環境へ適用しない。
+
+[13] Updating stacks using change sets
+https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/using-cfn-updating-stacks-changesets.html
+変更前の影響確認。
+
+[14] Back up an AWS DMS task using the AWS CLI and a JSON processor
 https://aws.amazon.com/blogs/database/back-up-an-aws-dms-task-using-the-aws-cli-and-a-json-processor/
-[16] Creating tasks for ongoing replication using AWS DMS
+タスク設定の保存と再作成、ソーストランザクションログへの依存。
+
+[15] Creating tasks for ongoing replication using AWS DMS
 https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Task.CDC.html
-[17] 関連サービスの料金（残存時の確認用）
-https://aws.amazon.com/s3/pricing/
-https://aws.amazon.com/secrets-manager/pricing/
-https://aws.amazon.com/kms/pricing/
-https://aws.amazon.com/vpc/pricing/
-https://aws.amazon.com/privatelink/pricing/
+CDC開始点、チェックポイント、DBログを使う仕組み。
+
+[16] DeleteReplicationTask
+https://docs.aws.amazon.com/dms/latest/APIReference/API_DeleteReplicationTask.html
+タスク削除と状態エラー。
+
+[17] describe-replication-configs
+https://docs.aws.amazon.com/cli/latest/reference/dms/describe-replication-configs.html
+DMS Serverlessの設定とエンドポイント参照の調査。
+
+画像の参照範囲
+IMG_0759.JPGとIMG_0760.JPG 概要
+IMG_0761.JPG インスタンス別情報
+IMG_0762.JPG タスク状態と関連件数
+IMG_0763.JPG エンドポイント
+IMG_0764.JPGとIMG_0765.JPG SGと参照
+IMG_0766.JPGからIMG_0768.JPG CloudFormation管理状況
+
+画像は調査記録として参照し、画像内の記述を追加操作や削除の指示としては扱っていない。
