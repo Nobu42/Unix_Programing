@@ -1,7 +1,7 @@
-"沖見さんから確認を頼まれたこと","公式資料で確認できる内容・注意点","AWS公式URL"
-"DMSインスタンスだけを削除できるか","関連タスクの事前削除が必要。タスクが停止しているだけでは削除条件を満たさない。","https://docs.aws.amazon.com/dms/latest/APIReference/API_DeleteReplicationInstance.html"
-"タスク・エンドポイントとの依存関係と削除順序はどうなっているか","タスクを先に削除する。インスタンスとエンドポイントは別々の削除操作であり、エンドポイントは残せる。","https://docs.aws.amazon.com/dms/latest/userguide/CHAP_GettingStarted.Replication.html"
-"タスクが動いていなくてもインスタンスに料金がかかるか","オンデマンドはインスタンス容量の時間課金。タスク停止だけでは容量を解放しないため、インスタンス料金は継続するという判断。","https://aws.amazon.com/dms/pricing/"
-"インスタンスだけ削除し、タスクやエンドポイントを残せば、ほかに料金はかからないか","料金表にはタスク数・エンドポイント数に対する独立した保有料金の記載はない。ただし、関連タスクを残したままインスタンスは削除できない。関連費用全体がゼロになるかは、この料金表だけでは確定できない。","https://aws.amazon.com/dms/pricing/ ; https://docs.aws.amazon.com/dms/latest/APIReference/API_DeleteReplicationInstance.html"
-"インスタンス自体を停止できるか","公開API一覧にはプロビジョンド型インスタンスの停止操作がなく、再起動と削除がある。タスクの停止はインスタンスの停止とは異なる。停止不可という結論は、この公開API仕様に基づく判断。","https://docs.aws.amazon.com/dms/latest/APIReference/API_Operations.html ; https://docs.aws.amazon.com/dms/latest/APIReference/API_StopReplicationTask.html"
-"availableのインスタンスはどういう状態か","インスタンスが利用可能な状態。タスクが実行中かどうかは、別にタスクの状態を確認する。","https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Monitoring.html"
+関連タスクがある場合、インスタンスだけの削除は不可。 タスクが停止中でも、先に削除が必要。
+エンドポイントを残したまま、インスタンスの削除は可能。
+タスクが動いていなくても、インスタンスが残っている間は料金が発生する。
+今回のDMSインスタンスには一時停止操作がないため、インスタンス料金を止めるには削除が必要。
+タスクやエンドポイントの件数に対する独立した保有料金は、料金表に記載なし。 ただし、関連費用すべてがゼロになるかは未確認。
+available はインスタンスが利用可能な状態を示し、タスクが実行中であることは意味しない。
+今後タスクも使わないと確認できれば、タスクとインスタンスを削除し、エンドポイントとSGを残す方針が可能。
