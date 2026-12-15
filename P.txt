@@ -1,409 +1,411 @@
-DMSレプリケーションインスタンス5台 削除調査と作業手順書案
-作成日 2026年12月15日
-対象アカウント WOS
-資料記載のアカウントID 927342202835（作業前にSTSと正式なアカウント一覧で照合）
-関連チケット Redmine #117563
-対象リージョン ap-northeast-1 東京
-操作方針 調査はAWS CLI 削除はAWSマネジメントコンソール
-状態 追加調査と削除範囲の確定前
-単独削除・停止可否・料金の回答は「DMS単独削除と料金の調査回答.txt」を参照。
-
-1 現時点の結論
-
-5台すべてを「問題なく削除できる」と判断するには、確認が残っている。
-AWS公式では、レプリケーションインスタンスを削除する前に、そのインスタンスに関連する移行タスクを削除する必要がある。停止しているだけでは、この条件を満たさない。[1][2]
-
-画像の調査時点では、以下の状態である。
-
-インスタンス名           クラス        状態        関連タスク数  現在の判断
-dmstestins               dms.t3.small  available   17件          タスクの廃止可否を確認
-dmstestins2              dms.t3.small  available   41件          タスクの廃止可否を確認
-dmstestins3              dms.t3.small  available    1件          タスクの廃止可否を確認
-fcl-prod-fullload-1       dms.t3.small  available    0件          先行して判断できる候補
-fcl-prod-fullload-2       dms.t3.small  available    0件          先行して判断できる候補
-
-タスク0件の2台も、現在の件数、今後の利用予定、管理元、自動処理からの参照を確認してから削除を判断する。
-名称に「fcl」が含まれていても、今回の対象アカウントは利用者指定のWOSである。名称からアカウントを推定しない。
-この資料の作成時点ではAWS実環境への最新照会および変更は行っていない。
-
-2 画像から読み取れた調査結果
-
-2.1 タスクとエンドポイント
-
-・タスクは59件。stopped 50件、ready 6件、failed 3件、running 0件。
-・タスクの今後の利用予定は未確認で、停止中のタスクを削除可能とは判断していない。
-・エンドポイントは21件。SOURCE 8件、TARGET 13件。全件Oracle、状態はactive。
-・21件のうち20件は、提示されたタスク一覧との関連が確認されている。
-・mfcl-mfcldbu-dms-tgt001-target は、その一覧では関連タスクが確認されていない。
-・接続先DBへの影響、今後の利用予定は未確認。
-
-available はインスタンスの状態、active はエンドポイントの状態であり、タスクが稼働している証拠にはならない。
-stopped も移行成功の証明にはならない。MigrationType、StopReason、エラー、テーブル統計、利用者側の受入結果を確認する。[3][4]
-
-2.2 セキュリティグループ
-
-・名前 mFCLDMSIns_sgrp
-・ID sg-06306709576700e4a
-・VPC vpc-8f6faee8
-・5台が共通利用。調査時点で使用ENIは5件、すべてDMSNetworkInterface、in-use。
-・DMS以外のENIによる使用は、実施済み調査では確認されていない。
-・他SG 3件から計4ルールで参照されている。
-  sg-04689fc014a3b5ebb  Inbound 1件 Outbound 1件
-  sg-0555199184f4173bc  Inbound 1件
-  sg-00e76a9a944edf733  Inbound 1件
-
-2.3 CloudFormation
-
-・SG本体は M-SecurityGroupStack-Base で管理されている。
-  論理ID mFCLDMSInsSecurityGroup
-  画像上のスタック状態 UPDATE_COMPLETE
-  同じスタックはSGを12件管理している。
-・DMS用SGの通信ルールは M-SecurityGroupStack-mFCLDMSIns で管理されている。
-  画像上ではEgress 8件、Ingress 2件、UPDATE_COMPLETE。
-・インスタンス5台のCFn関連タグは未検出。
-・検索対象とした完了状態のスタックからAWS::DMS::*は未検出。
-・インスタンス名とARNによる検索はValidationError。
-
-以上は「DMS本体、タスク、エンドポイントのCFn管理を確認できなかった」という記録である。「CFn管理ではない」とはまだ確定していない。
-タグの伝播はリソース種別により異なり、タグなしだけでは非管理の根拠にできない。ValidationErrorは引数の組合せなどでも発生するため、実行コマンドとエラー全文が必要である。[7][8]
-
-3 削除範囲の決め方
-
-現時点では、以下の区分で調査し、区分ごとに削除対象を確定する。
-
-A レプリケーションインスタンス5台
-  1台ごとに将来不要、管理元確認、関連タスク0件、構成保存を満たすこと。
-  タスク0件の2台だけ先行する案も選べる。他の3台が保留でも個別判断できる。
-
-B 関連タスク59件
-  1件ごとに「廃止」「維持」「移動」「未確定」を記録する。
-  59件すべてが不要とは扱わない。いずれかが維持または未確定なら、そのタスクが残るインスタンスの削除は保留する。
-  維持が必要なタスクには、別インスタンスへの移動という選択肢がある。移動先の容量、DMSバージョン、タスク状態などの条件を確認する。移動する場合は別途移行手順を作成する。[6]
-
-C エンドポイント21件
-  インスタンス削除の前提として全件削除する必要はない。[1]
-  追加削除する場合は、通常タスクとDMS Serverlessの設定からの参照、共用、再利用、管理元を確認する。
-  提示されたタスク一覧で参照0件の1件も、これだけでは削除可能とは断定しない。
-
-D DMS用SGと関連ルール
-  インスタンス削除の前提としてSGを削除する必要はない。[1]
-  後続整理として扱う場合、ENI、他SGからの参照、VPC関連付け、CFn依存関係を確認する。[11]
-  M-SecurityGroupStack-Baseは他のSGも管理するため、スタック全体の削除は実施しない。
-
-E その他の関連資源
-  CloudWatch Logs、アラーム、イベント通知、サブネットグループ、IAMロール、KMSキー、Secrets Manager、証明書、Oracle側のユーザーやログ設定を棚卸しする。
-  共用・保持要件を確認するまでは削除対象に含めない。DB本体や移行済みテーブルの削除は本手順の対象外とする。
-
-4 追加調査で確定する事項
-
-4.1 接続先と現在の構成
-
-・WOSの12桁のアカウントIDを管理台帳から確認し、sts get-caller-identity のAccountと照合する。
-・実行主体のArn、調査日時、ap-northeast-1を記録する。
-・5台を名前だけでなくARNで特定し、最新のクラス、エンジンバージョン、配置、IP、VPC、SG、サブネットグループ、Multi-AZ、ストレージ、KMS、タグを保存する。
-・全タスクを取得し、対象5台のARNで関連付ける。現在の59件と一致するか確認する。
-・調査の途中で作成、移動、実行、更新などが発生した場合、差分を確認し直す。
-
-4.2 59タスクの用途と廃止判断
-
-各タスクについて次を一覧化する。
-  タスク名、ARN、インスタンス名とARN
-  ソースとターゲットのエンドポイント名とARN
-  MigrationType、Status、StopReason、LastFailureMessage
-  作成日時、開始日時、停止日時
-  FullLoadProgressPercent、TablesLoaded、TablesLoading、TablesQueued、TablesErrored
-  TableMappings、ReplicationTaskSettings、RecoveryCheckpoint
-  業務用途、所有者、今後の再実行予定、代替手段、廃止判断者と判断日
-
-判定時の確認例
-・stopped 50件：正常完了、手動停止、CDC一時停止などの理由を区別する。
-・ready 6件：今後開始する予定のタスクか、不要な準備済み設定かを確認する。
-・failed 3件：失敗したまま不要なのか、再試行・調査・証跡保持が必要かを確認する。
-・full-load：必要なデータがロードされ、利用側で受け入れ済みかを確認する。
-・cdc / full-load-and-cdc：将来も変更同期が必要か、未反映分を廃棄してよいかを確認する。
-
-最終停止日時や「実行中0件」は利用状況の材料であり、将来不要という業務判断を代替しない。
-テーブル統計のLastUpdateTimeは統計レコードの更新日時であり、DBテーブルの最終更新日時ではない。[5]
-
-4.3 起動元と運用上の依存
-
-構築・運用担当者と、以下の設定やリポジトリを調べる。
-・EventBridgeルール、EventBridge Scheduler、Step Functions、Lambda
-・バッチサーバー、cron、ジョブ管理製品、運用スクリプト、CI/CD
-・インスタンス名、タスク名、ARN、エンドポイントARNを指定した設定
-・DMSの開始、再開、再作成を行う処理
-・監視アラーム、通知先、障害時の再開手順
-
-CloudTrailのStartReplicationTask等の操作履歴も補助証跡にできる。ただし、検索可能期間内に履歴がないことだけでは、起動元や利用予定がないとは判断しない。
-起動処理が見つかった場合、削除対象の確定後に担当者と停止・修正方法を決める。今回の調査コマンドでは停止・変更しない。
-
-4.4 CloudFormation等の管理元
-
-・完了状態だけでなく、失敗、ロールバック中、更新中等を含む現存スタックを列挙する。
-・ネストしたスタックも確認し、各StackIdにlist-stack-resourcesを実行する。
-・CLIの自動ページングを無効にしない。取得失敗・権限不足を「該当なし」と扱わない。[9][10]
-・AWS::DMS::ReplicationInstance、AWS::DMS::ReplicationTask、必要に応じEndpoint等のPhysicalResourceIdを実リソースのARNと照合する。
-・対象ARNでdescribe-stack-resourcesを使う場合、--physical-resource-idと--stack-nameを同時指定しない。過去のValidationErrorは原文で原因を判別する。[8]
-・CFnの直接管理が見つからなくても、Custom Resource、Terraform、独自スクリプトや構築台帳を確認する。
-
-管理元がCFn等だった場合、本書のDMSコンソール直接削除手順は採用しない。管理元の変更手順とChange Set等による影響確認に切り替える。
-
-4.5 保存と再作成の要件
-
-削除前に次を、アクセス制限された作業証跡保管先へ保存する。
-・インスタンス構成、タグ、サブネットグループ構成
-・タスクの全設定、TableMappings、RecoveryCheckpoint、状態、統計、エラー
-・必要なタスクログと評価結果。保存先、保持期限、閲覧権限を記録する。
-・ソース／ターゲットのエンドポイント設定とタグ
-・SGとルール、管理テンプレート、関連するIAM・KMS・Secrets等の参照先
-・再作成が必要になった場合に必要な接続資格情報の安全な入手方法
-
-設定保存にはdescribe-replication-tasksの設定を含む出力を使う。--without-settingsは付けない。[3]
-JSON保存は構成を再作成するための資料であり、元の実行状態やDBデータを丸ごと復元するバックアップではない。Describeの応答をそのままCreateの入力にはできない。[14]
-CDCを再開するには、適切な開始点、ソース側の必要ログ、ターゲットの整合性等が必要になる。RecoveryCheckpointの保存だけで、欠損のない再開や復旧時間は保証できない。[14][15]
-再作成後はARNやIPが変わる可能性を踏まえ、参照元、接続許可、監視も再確認する。
-
-5 作業開始前の確定欄
-
-WOSアカウントID              927342202835（資料記載。実接続先の照合は未実施）
-実施予定日時と時間帯          未記入
-作業者／確認者                未記入
-関連チケット                  Redmine #117563（変更実施の承認状況は未確認）
-対象インスタンス名とARN       未確定
-削除するタスク名とARN         未確定
-保留・維持・移動するタスク     未確定
-エンドポイントの扱い          未確定
-SGと関連ルールの扱い          未確定
-証跡保管先と保持期限          未確定
-影響を確認するDBと業務機能    未確定
-監視項目と観察時間            未確定
-削除待ちの上限時間            未確定
-業務担当者の廃止判断          未確認
-管理元の確認結果              未確認
-レビュー／実施承認            未取得
-
-本書の「確認」「承認」は将来の作業条件であり、既に完了した事実を表すものではない。
-
-6 削除作業手順 コンソール操作
-
-適用条件
-・削除対象と保持対象が、名前とARNで確定していること。
-・業務上の廃止判断、管理元確認、設定保存、手順レビューが完了していること。
-・DMSコンソールから直接削除する管理方式で問題がないこと。
-・CFn管理リソースと判明した場合は、対応する管理元変更手順を別途確定すること。
-
-6.1 事前確認
-
-操作
-1. WOSの対象ロールでAWSコンソールにログインする。
-2. 12桁のアカウントIDと東京リージョンを確認する。
-3. AWS DMSコンソールを開く。
-   https://console.aws.amazon.com/dms/v2/
-4. 削除対象一覧と、画面の名前・ARNを照合する。
-5. 別添CLIで最新構成とタスク状態を再取得し、保存済みの一覧からの差分を確認する。
-6. 対象を操作する自動ジョブが作業中に起動しないことを、決めた運用方法で確認する。
-
-期待結果
-アカウント、リージョン、対象ARN、状態が確定済み手順書と一致する。
-
-中止条件
-対象の追加・移動、未承認タスク、想定外の実行中・遷移中状態、設定差分、管理元不明、証跡不足がある。
-単にrunningを見つけたという理由で、調査の延長として停止操作を行わない。影響と停止可否を再判断する。
-
-6.2 タスク0件のインスタンス
-
-対象候補
-fcl-prod-fullload-1
-fcl-prod-fullload-2
-
-操作
-1. 対象1台のARNに関連するタスクが最新照会でも0件であることを確認する。
-2. AWS DMSの「レプリケーションインスタンス」を開く。
-3. 対象1台を選択し、名前・ARN・クラス・状態を照合する。
-4. 「削除」を選択する。画面構成によっては「アクション」内に表示される。
-5. 確認画面の対象を確認し、画面で求められる確認操作を行って削除を実行する。
-6. 一覧を更新し、削除完了を待つ。
-7. CLIの正常に取得できた最新一覧から、当該ARNがなくなったことを確認する。
-8. 証跡と完了時刻を記録し、次の1台へ進む。
-
-期待結果
-指定したインスタンスだけが削除され、保持対象の構成が維持されている。
-
-6.3 タスクがある3台の関連タスク削除
-
-対象候補
-dmstestins 17件、dmstestins2 41件、dmstestins3 1件。
-実施時には、調査後に確定した最新一覧と件数を使用する。
-
-操作
-1. 1台分の削除対象タスク一覧を開く。タスク名・ARN・親インスタンスARNを照合する。
-2. AWS DMSの「データベース移行タスク」を開く。
-3. 削除対象のタスクを選択し、状態と設定保存の完了を確認する。
-4. 「アクション」から「削除」を選択する。
-5. 確認画面を照合し、削除を実行する。
-6. タスクが一覧から消えたことを確認する。
-7. 承認済み一覧に従い、残りのタスクを順に処理する。
-8. 対象インスタンスARNでCLI照会し、関連タスクが0件になったことを確認する。
-
-補足
-画像時点では対象タスクにrunningはないため、一律に停止処理を追加しない。
-ready、stopped、failedという表示を一括して「正常完了」と扱わない。
-削除できない状態、InvalidResourceStateFault等のエラーになった場合は、対象とエラーを記録して中断する。[16]
-タスクを残したままインスタンスだけを削除する手順にはしない。[1][2]
-
-6.4 関連タスクを除去したインスタンスの削除
-
-操作
-1. 6.3の対象インスタンスについて、関連タスク0件を再確認する。
-2. 6.2のコンソール操作に従い、その1台を削除する。
-3. 削除完了と保持対象への影響を確認してから、次のインスタンスに進む。
-
-タスクを別インスタンスへ移動した場合は、別途確定した移動後確認が完了していることを条件とする。
-
-6.5 作業後確認
-
-1. 削除対象インスタンスとタスクが、正しいアカウント・リージョンの最新一覧に存在しないことを確認する。
-2. APIエラーや権限不足を、空の一覧または削除完了と扱わない。
-3. 保持対象のインスタンス、タスク、エンドポイントが予定どおり残っていることを確認する。
-4. 対象インスタンスが使用していたENIの解放状況を確認する。
-5. エンドポイント、SG、SGルールを今回保持する場合、変更されていないことを確認する。
-6. あらかじめ決めたOracle DB、業務機能、ジョブ、監視の確認を行う。
-7. 作業前後の一覧、コンソール証跡、開始・終了時刻、異常の有無を記録する。
-8. 管理台帳、運用手順、監視対象の更新要否を整理する。
-
-「DMSの削除操作」と「DB本体の削除」は別の操作である。ただし、DMSの再実行・同期経路を失う業務影響は別途確認が必要である。[12]
-
-7 エンドポイントやSGも削除する場合の追加条件
-
-7.1 エンドポイント
-
-・対象を名前とARNで確定し、通常タスクとServerlessからの参照がなく、今後不要であることを確認する。[17]
-・共有利用、管理元、設定保存を確認する。
-・直接管理であれば、DMSの「エンドポイント」で承認済み対象だけを選択し、「アクション」「削除」から実施する。[12]
-・通常タスクが59件ともなくなったことだけを理由に、全21件を一括削除しない。
-・CFn等の管理対象なら、管理元の変更手順で実施する。
-
-7.2 SGと通信ルール
-
-現時点では最新のテンプレート、参照4ルールの管理元、Export/Importが未確定のため、ここでは実行順の設計条件までとする。
-
-1. DMS削除後、対象SGを使用するENIがなくなったことを確認する。
-2. 他SGから対象SGへのInbound・Outboundの参照ルールを再取得する。
-3. 参照元のSG本体を残し、対象SGへの不要な参照ルールだけを除去する変更を用意する。
-4. M-SecurityGroupStack-mFCLDMSInsの全リソース、テンプレート、依存関係を確認する。
-5. M-SecurityGroupStack-Baseでは、対象SGに限定したテンプレート変更を用意する。全体削除はしない。
-6. Export/Import、Ref/GetAtt、パラメーター、ID直書きを調べ、依存を解消する順序を確定する。
-7. Change Setで削除・変更・置換対象を確認し、関係のないSGやルールに影響しないことをレビューする。[13]
-8. 確定したCFn変更手順に従って実施し、スタック状態と実リソースを確認する。
-
-SGに付いたENI、同一VPCの他SGからの参照、追加VPC関連付けが残る場合、SG削除は依存関係エラーになる。[11]
-画像のDMS用SGルール一覧には127.0.0.1/32向けルールもあるため、CFn側のEgress 8件との対応を、最新テンプレートと実ルールIDで照合する。件数差だけで異常とは決めない。
-
-8 異常時の対応と復旧
-
-削除前
-差分、未確認の用途、保存不備、実行中タスク、管理元の不一致が見つかった場合は中断し、削除しない。
-
-削除が開始されない場合
-エラーメッセージ、対象ARN、時刻を記録する。状態を再取得し、原因確認前に繰り返し削除したり、関連資源を追加削除したりしない。
-
-DELETINGが続く場合
-作業前に決めた上限時間を超えたら、状態とイベントを採取して担当者へ連絡する。AWS公式は、削除条件を満たすのに長時間DELETINGが続く場合のサポート問い合わせを案内している。[1]
-DMS管理ENIの強制デタッチや手動削除で解決しようとしない。
-
-削除済みの場合
-削除を取り消して元の資源に戻す手順はない。必要時は保存した構成から再作成を検討する。
-再作成・タスク起動は別の変更作業として実施する。開始点、テーブル準備モード、ソースログ保持、既存ターゲットデータとの整合性を確認してから実行する。
-再作成の準備中に、安易にフルロードやreload-targetを開始しない。ターゲットの既存データを扱う設定の確認が必要になる。
-復旧時間、欠損のないCDC再開、元と同一ARNやIPの復元は保証しない。[14][15]
-
-9 次に行う調査
-
-第一段階では、別添「DMS追加調査コマンド.txt」の接続先確認と基本取得を行う。
-必要な結果は、WOSのアカウント照合、5台の最新情報、59タスクの状態・停止理由・移行方式・最終停止日時である。
-この結果から、タスク0件の2台の先行判断と、残り3台のタスクごとの廃止確認を進める。
-並行して、構築・運用担当者へ今後の利用予定と管理元を確認する。
-生のJSON全体には構成・接続先情報が含まれるため、共有時は必要な要約に限定し、パスワードや秘密情報は含めない。
-
-10 AWS公式の確認先
-
-確認日 2026年12月15日。実施前にも対象操作の仕様と画面を確認する。
-
-[1] Deleting a replication instance
-https://docs.aws.amazon.com/dms/latest/userguide/CHAP_ReplicationInstance.Deleting.html
-関連タスクの先行削除、コンソール操作、長時間DELETING時の対応。
-
-[2] DeleteReplicationInstance
-https://docs.aws.amazon.com/dms/latest/APIReference/API_DeleteReplicationInstance.html
-関連タスクがインスタンス削除の前提条件であること。
-
-[3] describe-replication-tasks
+DMS 5台の追加調査コマンド
+作成日 2026-12-15　対象 AWS CLI v2 / Bash または WSL / jq
+
+目的
+現在のAWS情報を取得し、削除対象と残す対象を決めるための資料です。
+AWSへの呼び出しは参照系のみです。削除、停止、起動、接続テストは含みません。
+本資料の作成時点ではAWS実環境への照会は実施していません。
+コード部分を区切りごとに確認して実行してください。本文ごとの一括貼付けはしません。
+設定値を確認した専用のBashセッションで上から順に使います。
+エラーが出た場合は、その章以降へ進まず、原因を確認してください。
+
+画像の基準値
+dmstestins              17タスク
+dmstestins2             41タスク
+dmstestins3              1タスク
+fcl-prod-fullload-1       0タスク
+fcl-prod-fullload-2       0タスク
+合計59件 stopped 50 / ready 6 / failed 3。最新結果との差分を確認します。
+名前は画像からの転記です。実際の識別子とARNを必ず照合してください。
+
+1 接続先を確定する
+
+AWS CLI v2とjqを用意し、通常の手順で対象環境へ認証します。
+対象はユーザー確認済みのWOSアカウント、ap-northeast-1です。
+追加画像に記載されたWOSアカウントIDは927342202835、チケットは#117563です。
+このIDを正式なアカウント一覧等で照合したうえで、以下のSTSチェックを使用します。
+fclを含むリソース名だけで、別アカウントのIDを当てはめません。
+過去の別調査で使用したアカウントを、そのまま今回の対象とみなしません。
+DMS_PROFILEを空欄にすると現在の認証設定を使用します。
+名前付きプロファイルを利用する場合は、その名前を入力してください。
+AWS認証情報やシークレット値をコマンド本文に書きません。
+
+--- コード開始 ---
+set -euo pipefail
+umask 077
+DMS_REGION='ap-northeast-1'
+DMS_EXPECTED_ACCOUNT='927342202835'
+DMS_PROFILE=''
+
+command -v aws
+command -v jq
+aws --version
+[[ "$DMS_REGION" =~ ^[a-z]{2}(-[a-z]+)+-[0-9]+$ ]] || {
+  printf '%s\n' 'DMS_REGIONを設定してください。' >&2
+  exit 1
+}
+[[ "$DMS_EXPECTED_ACCOUNT" =~ ^[0-9]{12}$ ]] || {
+  printf '%s\n' 'DMS_EXPECTED_ACCOUNTを設定してください。' >&2
+  exit 1
+}
+DMS_AWS=(aws --region "$DMS_REGION" --output json --no-cli-pager)
+if [[ -n "$DMS_PROFILE" ]]; then
+  DMS_AWS+=(--profile "$DMS_PROFILE")
+fi
+DMS_CALLER_JSON="$("${DMS_AWS[@]}" sts get-caller-identity)"
+printf '%s\n' "$DMS_CALLER_JSON"
+jq -e --arg account "$DMS_EXPECTED_ACCOUNT" '.Account == $account' \
+  <<< "$DMS_CALLER_JSON" >/dev/null || {
+  printf '%s\n' 'アカウントが一致しません。調査を中止します。' >&2
+  exit 1
+}
+printf '対象リージョン: %s\n' "$DMS_REGION"
+--- コード終了 ---
+
+ここで表示されたAccount、Arn、リージョンを作業者と確認者で照合します。
+問題がないことを確認してから、次の章へ進みます。
+
+2 生データを保存する
+
+既存の証跡を上書きしないよう、新しい保存先を使用します。
+JSONには接続先や設定が含まれます。承認された社内保管先で扱ってください。
+通常のdescribe系はAWS CLIの自動ページングを使用します。
+--no-paginate、--max-items、--without-settingsは付けません。
+失敗した結果は.failedと.stderrに保存し、空配列として扱いません。
+
+--- コード開始 ---
+DMS_EVIDENCE="./dms-evidence-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+mkdir -m 700 "$DMS_EVIDENCE"
+printf '%s\n' "$DMS_CALLER_JSON" > "$DMS_EVIDENCE/caller-identity.json"
+printf 'Region=%s\nCollectedAtUTC=%s\n' "$DMS_REGION" \
+  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$DMS_EVIDENCE/context.txt"
+
+dms_save() {
+  local dms_file="$1"
+  shift
+  if "${DMS_AWS[@]}" "$@" > "${dms_file}.partial" 2> "${dms_file}.stderr"; then
+    if jq -e . "${dms_file}.partial" >/dev/null; then
+      mv "${dms_file}.partial" "$dms_file"
+    else
+      mv "${dms_file}.partial" "${dms_file}.failed"
+      printf 'JSON検証失敗: %s\n' "$dms_file" >&2
+      return 1
+    fi
+  else
+    mv "${dms_file}.partial" "${dms_file}.failed"
+    printf 'AWS照会失敗: %s（stderrを確認）\n' "$dms_file" >&2
+    return 1
+  fi
+}
+
+dms_save "$DMS_EVIDENCE/instances.json" dms describe-replication-instances
+dms_save "$DMS_EVIDENCE/tasks.json" dms describe-replication-tasks
+dms_save "$DMS_EVIDENCE/endpoints.json" dms describe-endpoints
+dms_save "$DMS_EVIDENCE/connections.json" dms describe-connections
+dms_save "$DMS_EVIDENCE/subnet-groups.json" dms describe-replication-subnet-groups
+
+DMS_IDS='["dmstestins","dmstestins2","dmstestins3","fcl-prod-fullload-1","fcl-prod-fullload-2"]'
+jq --argjson ids "$DMS_IDS" \
+  '{ReplicationInstances:[.ReplicationInstances[] |
+    select(.ReplicationInstanceIdentifier as $id | $ids | index($id))]}' \
+  "$DMS_EVIDENCE/instances.json" > "$DMS_EVIDENCE/target-instances.json"
+jq -e --argjson ids "$DMS_IDS" \
+  '([.ReplicationInstances[].ReplicationInstanceIdentifier] | sort) == ($ids | sort)' \
+  "$DMS_EVIDENCE/target-instances.json" >/dev/null || {
+  printf '%s\n' '対象5台の一致を確認できません。名前、件数、リージョンを再確認してください。' >&2
+  exit 1
+}
+
+jq --slurpfile instances "$DMS_EVIDENCE/target-instances.json" \
+  '($instances[0].ReplicationInstances | map(.ReplicationInstanceArn)) as $arns |
+   {ReplicationTasks:[.ReplicationTasks[] |
+     select(.ReplicationInstanceArn as $arn | $arns | index($arn))]}' \
+  "$DMS_EVIDENCE/tasks.json" > "$DMS_EVIDENCE/target-tasks.json"
+--- コード終了 ---
+
+connections.jsonは過去の接続テスト結果です。実行中のタスク数や
+現在のDB接続セッション数を示す資料としては使用しません。
+
+3 件数と各タスクの内容を照合する
+
+--- コード開始 ---
+jq --slurpfile tasks "$DMS_EVIDENCE/target-tasks.json" \
+  '[.ReplicationInstances[] | . as $i |
+    {InstanceId:$i.ReplicationInstanceIdentifier,
+     InstanceArn:$i.ReplicationInstanceArn,
+     Class:$i.ReplicationInstanceClass,
+     Status:$i.ReplicationInstanceStatus,
+     EngineVersion:$i.EngineVersion,
+     MultiAZ:$i.MultiAZ,
+     TaskCount:([$tasks[0].ReplicationTasks[] |
+       select(.ReplicationInstanceArn == $i.ReplicationInstanceArn)] | length)}]' \
+  "$DMS_EVIDENCE/target-instances.json" | tee "$DMS_EVIDENCE/instance-summary.json"
+
+jq '{Total:(.ReplicationTasks | length),
+     StatusCounts:(.ReplicationTasks | group_by(.Status) |
+       map({Status:.[0].Status,Count:length})),
+     Tasks:[.ReplicationTasks[] |
+       {TaskId:.ReplicationTaskIdentifier,TaskArn:.ReplicationTaskArn,
+        InstanceArn:.ReplicationInstanceArn,MigrationType,Status,StopReason,
+        LastFailureMessage,StopDate:.ReplicationTaskStats.StopDate,
+        FullLoadProgressPercent:.ReplicationTaskStats.FullLoadProgressPercent,
+        TablesErrored:.ReplicationTaskStats.TablesErrored,RecoveryCheckpoint,
+        SourceEndpointArn,TargetEndpointArn}]}' \
+  "$DMS_EVIDENCE/target-tasks.json" | tee "$DMS_EVIDENCE/task-summary.json"
+
+jq --slurpfile tasks "$DMS_EVIDENCE/tasks.json" \
+  '[.Endpoints[] | . as $e |
+    {EndpointId:$e.EndpointIdentifier,EndpointArn:$e.EndpointArn,
+     EndpointType:$e.EndpointType,EngineName:$e.EngineName,Status:$e.Status,
+     Tasks:[$tasks[0].ReplicationTasks[] |
+       select(.SourceEndpointArn == $e.EndpointArn or .TargetEndpointArn == $e.EndpointArn) |
+       {TaskId:.ReplicationTaskIdentifier,InstanceArn:.ReplicationInstanceArn,Status}]}]' \
+  "$DMS_EVIDENCE/endpoints.json" > "$DMS_EVIDENCE/endpoint-task-map.json"
+--- コード終了 ---
+
+確認事項
+・17 / 41 / 1 / 0 / 0件という画像の件数から変わっていないか。
+・停止理由が正常完了か、途中停止か、エラーか。failed 3件は失敗理由を確認する。
+・MigrationTypeがfull-load / cdc / full-load-and-cdcのどれか。
+・所有者、業務用途、移行完了、再実行・再同期・切戻し予定を確認する。
+・59件の一覧を保管・削除・移動の判断表に転記し、判断者と日付を記録する。
+・ready、stopped、failed、低負荷という理由だけで不要と判断しない。
+・StopDateや統計値がnullでも「長期間未使用」とは断定しない。
+・FullLoadProgressPercentが100でも、CDC継続要否や業務完了は別に確認する。
+
+4 構成とタスク設定を保全する
+
+対象タスクごとのJSON設定、マッピング、統計情報、タグを保存します。
+統計照会が失敗したタスクは記録し、ready等の状態との関係を個別に確認します。
+必要に応じてCloudWatch Logsの保持先、ロググループ名、保持期間も記録します。
+
+--- コード開始 ---
+mkdir -m 700 "$DMS_EVIDENCE/task-details" "$DMS_EVIDENCE/tags"
+jq -c '.ReplicationTasks[]' "$DMS_EVIDENCE/target-tasks.json" |
+while IFS= read -r dms_task; do
+  dms_id="$(jq -r '.ReplicationTaskIdentifier' <<< "$dms_task")"
+  dms_arn="$(jq -r '.ReplicationTaskArn' <<< "$dms_task")"
+  printf '%s\n' "$dms_task" > "$DMS_EVIDENCE/task-details/${dms_id}.json"
+  jq '.ReplicationTaskSettings | fromjson' <<< "$dms_task" \
+    > "$DMS_EVIDENCE/task-details/${dms_id}.settings.json"
+  jq '.TableMappings | fromjson' <<< "$dms_task" \
+    > "$DMS_EVIDENCE/task-details/${dms_id}.mappings.json"
+  dms_save "$DMS_EVIDENCE/tags/task-${dms_id}.json" \
+    dms list-tags-for-resource --resource-arn "$dms_arn"
+  if ! dms_save "$DMS_EVIDENCE/task-details/${dms_id}.statistics.json" \
+      dms describe-table-statistics --replication-task-arn "$dms_arn"; then
+    printf '%s\n' "$dms_id" >> "$DMS_EVIDENCE/task-details/statistics-unconfirmed.txt"
+  fi
+done
+
+jq -r '.ReplicationInstances[] | [.ReplicationInstanceIdentifier,.ReplicationInstanceArn] | @tsv' \
+  "$DMS_EVIDENCE/target-instances.json" |
+while IFS=$'\t' read -r dms_id dms_arn; do
+  dms_save "$DMS_EVIDENCE/tags/instance-${dms_id}.json" \
+    dms list-tags-for-resource --resource-arn "$dms_arn"
+done
+--- コード終了 ---
+
+設定JSONは再構築用の資料です。DBデータや稼働状態の完全バックアップではありません。
+RecoveryCheckpointが保存できても、必要なOracleログがなくなる等の理由で
+同じ位置から再開できない場合があります。パスワードは別の正式な管理元を確認します。
+タスクやエンドポイントの全設定をDescribe出力だけで復元できるとは保証しません。
+
+5 CloudFormation管理を補足調査する
+
+完了状態だけに絞らず、DELETE_COMPLETE以外の全スタックを調べます。
+list-stacksが返す入れ子スタックも対象です。親のAWS::CloudFormation::Stackに
+記録された子StackIdが調査対象から漏れていないことも確認してください。
+AccessDenied、ValidationError等が1件でもあれば、その範囲は未確認です。
+CFn関連タグがないことや、検索エラーだけを非管理の証拠にしません。
+
+--- コード開始 ---
+mkdir -m 700 "$DMS_EVIDENCE/cfn"
+dms_save "$DMS_EVIDENCE/cfn/stacks.json" cloudformation list-stacks
+jq -r '.StackSummaries[] | select(.StackStatus != "DELETE_COMPLETE") | .StackId' \
+  "$DMS_EVIDENCE/cfn/stacks.json" > "$DMS_EVIDENCE/cfn/stack-ids.txt"
+: > "$DMS_EVIDENCE/cfn/resources.ndjson"
+: > "$DMS_EVIDENCE/cfn/unconfirmed-stacks.txt"
+dms_n=0
+while IFS= read -r dms_stack; do
+  dms_n=$((dms_n + 1))
+  dms_file="$DMS_EVIDENCE/cfn/stack-${dms_n}.json"
+  printf '%s\t%s\n' "$dms_n" "$dms_stack" >> "$DMS_EVIDENCE/cfn/file-index.tsv"
+  if dms_save "$dms_file" cloudformation list-stack-resources --stack-name "$dms_stack"; then
+    jq -c --arg stack "$dms_stack" \
+      '.StackResourceSummaries[] | . + {StackId:$stack}' "$dms_file" \
+      >> "$DMS_EVIDENCE/cfn/resources.ndjson"
+  else
+    printf '%s\n' "$dms_stack" >> "$DMS_EVIDENCE/cfn/unconfirmed-stacks.txt"
+  fi
+done < "$DMS_EVIDENCE/cfn/stack-ids.txt"
+jq -s '.' "$DMS_EVIDENCE/cfn/resources.ndjson" > "$DMS_EVIDENCE/cfn/resources.json"
+jq '[.[] | select(.ResourceType | startswith("AWS::DMS::"))]' \
+  "$DMS_EVIDENCE/cfn/resources.json" > "$DMS_EVIDENCE/cfn/dms-resources.json"
+jq '[.[] | select(.ResourceType == "AWS::CloudFormation::Stack") |
+     {ParentStackId:.StackId,ChildStackId:.PhysicalResourceId,ResourceStatus}]' \
+  "$DMS_EVIDENCE/cfn/resources.json" > "$DMS_EVIDENCE/cfn/nested-stacks.json"
+if [[ -s "$DMS_EVIDENCE/cfn/unconfirmed-stacks.txt" ]]; then
+  printf '%s\n' '未確認スタックがあります。CFn非管理とは判断できません。' >&2
+fi
+--- コード終了 ---
+
+次に行う照合
+・dms-resources.jsonのPhysicalResourceIdと、今回取得したインスタンス、
+  タスク、エンドポイントのARNや識別子を照合する。
+・nested-stacks.jsonのChildStackIdがstack-ids.txtに含まれるか確認する。
+  漏れた子は同じlist-stack-resourcesで調べ、失敗時は未確認とする。
+・Custom::*、AWS::CloudFormation::CustomResource、Terraform、CDK、
+  運用スクリプト等による作成・管理は別途リポジトリと担当者に確認する。
+・必要なら各スタックのget-templateを取得し、DMSの名前・ARNを検索する。
+・以前のValidationErrorは実行コマンドとエラー全文を確認し、原因を分類する。
+・CFn管理が判明したリソースは、通常のDMSコンソール直接削除手順へ進めない。
+
+6 エンドポイントやSGまで削除する場合の追加確認
+
+この章は削除範囲を判断するための参照調査です。インスタンス削除の必須条件と、
+関連リソースの整理条件を混同しません。どの削除も本章のコードでは実行しません。
+
+6-1 DMS Serverlessからのエンドポイント参照
+
+describe-replication-configsはMarkerを用いて全ページを取得します。
+通常のタスクだけを調べてもServerlessからの参照は除外できません。
+
+--- コード開始 ---
+mkdir -m 700 "$DMS_EVIDENCE/serverless"
+dms_marker=''
+dms_page=0
+: > "$DMS_EVIDENCE/serverless/configs.ndjson"
+while :; do
+  dms_page=$((dms_page + 1))
+  dms_args=(dms describe-replication-configs --max-records 100)
+  if [[ -n "$dms_marker" ]]; then
+    dms_args+=(--marker "$dms_marker")
+  fi
+  dms_file="$DMS_EVIDENCE/serverless/page-${dms_page}.json"
+  dms_save "$dms_file" "${dms_args[@]}"
+  jq -c '.ReplicationConfigs[]?' "$dms_file" \
+    >> "$DMS_EVIDENCE/serverless/configs.ndjson"
+  dms_next="$(jq -r '.Marker // empty' "$dms_file")"
+  [[ -z "$dms_next" ]] && break
+  [[ "$dms_next" != "$dms_marker" ]] || {
+    printf '%s\n' 'Markerが進みません。取得未完了として調査を止めます。' >&2
+    exit 1
+  }
+  dms_marker="$dms_next"
+done
+jq -s '.' "$DMS_EVIDENCE/serverless/configs.ndjson" \
+  > "$DMS_EVIDENCE/serverless/configs.json"
+jq '[.[] | {ReplicationConfigIdentifier,ReplicationConfigArn,
+            SourceEndpointArn,TargetEndpointArn,ComputeConfig}]' \
+  "$DMS_EVIDENCE/serverless/configs.json"
+--- コード終了 ---
+
+endpoint-task-map.jsonの参照と合わせて全用途を確認します。
+画像でタスクとの関連がなかったmfcl-mfcldbu-dms-tgt001-targetについても、
+Serverless、今後の利用、管理元を確認してから不要か判断します。
+activeという状態だけではタスク稼働中とも未使用とも判断しません。
+
+6-2 DMS用SGの使用先と参照元
+
+--- コード開始 ---
+DMS_SG='sg-06306709576700e4a'
+mkdir -m 700 "$DMS_EVIDENCE/sg"
+dms_save "$DMS_EVIDENCE/sg/dms-sg.json" \
+  ec2 describe-security-groups --group-ids "$DMS_SG"
+dms_save "$DMS_EVIDENCE/sg/enis.json" \
+  ec2 describe-network-interfaces --filters "Name=group-id,Values=$DMS_SG"
+dms_save "$DMS_EVIDENCE/sg/all-security-groups.json" ec2 describe-security-groups
+jq --arg sg "$DMS_SG" \
+  '[.SecurityGroups[] | . as $owner |
+    ((.IpPermissions[]? | {Direction:"Ingress",Rule:.}),
+     (.IpPermissionsEgress[]? | {Direction:"Egress",Rule:.})) |
+    select(any(.Rule.UserIdGroupPairs[]?; .GroupId == $sg)) |
+    {GroupId:$owner.GroupId,GroupName:$owner.GroupName,
+     VpcId:$owner.VpcId,Direction,Rule}]' \
+  "$DMS_EVIDENCE/sg/all-security-groups.json" \
+  > "$DMS_EVIDENCE/sg/reference-rules.json"
+--- コード終了 ---
+
+画像では3つのSGから合計4ルールの参照があります。
+sg-04689fc014a3b5ebb  Ingress 1 / Egress 1
+sg-0555199184f4173bc  Ingress 1
+sg-00e76a9a944edf733  Ingress 1
+
+SG本体はM-SecurityGroupStack-BaseのmFCLDMSInsSecurityGroupで、
+同じスタックに他のSGもあります。スタック全体を削除しません。
+ルールの管理元M-SecurityGroupStack-mFCLDMSInsとの対応を確認します。
+SGを削除対象に含めるなら、追加VPC関連付け、共有VPC、他アカウントや
+ピアリング先等からの参照も環境に応じて調査します。この章の照会だけで
+それらの不存在は保証できません。SG整理は依存関係とCFn変更差分を確定して
+別手順にします。
+
+7 削除直前に対象1台のタスクを再確認する
+
+下記は照会のみです。対象のARNを最新のtarget-instances.jsonから正確に転記します。
+認証や時間が変わった場合は、1章のアカウント照合からやり直します。
+タスクがある場合は、承認されたタスクの削除または移動後に再照会します。
+0件という結果だけでは業務上の削除承認にはなりません。
+
+--- コード開始 ---
+DMS_INSTANCE_ARN='確認済みの対象インスタンスARN'
+[[ "$DMS_INSTANCE_ARN" == "arn:aws:dms:${DMS_REGION}:${DMS_EXPECTED_ACCOUNT}:rep:"* ]] || {
+  printf '%s\n' '対象ARNとアカウント・リージョンを確認してください。' >&2
+  exit 1
+}
+jq -e --arg arn "$DMS_INSTANCE_ARN" \
+  'any(.ReplicationInstances[]; .ReplicationInstanceArn == $arn)' \
+  "$DMS_EVIDENCE/target-instances.json" >/dev/null
+DMS_RECHECK="$DMS_EVIDENCE/predelete-$(date -u +%Y%m%dT%H%M%SZ).json"
+dms_save "$DMS_RECHECK" dms describe-replication-tasks \
+  --filters "Name=replication-instance-arn,Values=$DMS_INSTANCE_ARN"
+jq '{TaskCount:(.ReplicationTasks | length),
+     Tasks:[.ReplicationTasks[] | {ReplicationTaskIdentifier,ReplicationTaskArn,Status}]}' \
+  "$DMS_RECHECK"
+jq -e '.ReplicationTasks | length == 0' "$DMS_RECHECK" >/dev/null || {
+  printf '%s\n' '関連タスクが残っています。インスタンス削除へ進めません。' >&2
+  exit 1
+}
+--- コード終了 ---
+
+8 コマンド以外で必要な確認
+
+・業務担当者：移行完了、再移行・再同期・切戻し予定、失敗タスクの扱い。
+・運用担当者：EventBridge、Scheduler、Step Functions、Lambda、CI/CD、
+  ジョブ管理製品、cron等からのStartReplicationTask / MoveReplicationTask / 
+  CreateReplicationTaskの呼び出しや対象名・ARNへの参照。
+・管理元担当者：CloudFormation以外のIaC、変更管理、保管義務。
+・DB担当者：Oracleのログ保持、補助設定、DMSユーザー等の後片付け要否。
+  DB側の削除・設定変更はインスタンス削除手順と分けて判断する。
+・メトリクスやCloudTrailの参照期間を記録する。履歴が見つからないだけで
+  将来の利用予定まで否定しない。
+
+9 AWS公式参照先
+
+インスタンス情報
+https://docs.aws.amazon.com/cli/latest/reference/dms/describe-replication-instances.html
+タスク情報と設定
 https://docs.aws.amazon.com/cli/latest/reference/dms/describe-replication-tasks.html
-タスク設定、状態、移行方式、RecoveryCheckpoint等の取得。
-
-[4] Monitoring AWS DMS tasks
-https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Monitoring.html
-タスク状態や監視結果の意味。
-
-[5] describe-table-statistics
+エンドポイント情報
+https://docs.aws.amazon.com/cli/latest/reference/dms/describe-endpoints.html
+接続テストの記録
+https://docs.aws.amazon.com/cli/latest/reference/dms/describe-connections.html
+サブネットグループ
+https://docs.aws.amazon.com/cli/latest/reference/dms/describe-replication-subnet-groups.html
+タグ
+https://docs.aws.amazon.com/cli/latest/reference/dms/list-tags-for-resource.html
+テーブル統計
 https://docs.aws.amazon.com/cli/latest/reference/dms/describe-table-statistics.html
-統計の取得と最終更新日時の意味。
-
-[6] Moving a task
-https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Tasks.Moving.html
-タスクを維持する場合の移動と条件。
-
-[7] AWS CloudFormation resource tags
-https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-properties-resource-tags.html
-リソース種別によるタグ伝播の違い。
-
-[8] DescribeStackResources
-https://docs.aws.amazon.com/AWSCloudFormation/latest/APIReference/API_DescribeStackResources.html
-PhysicalResourceIdによる照会、引数制約、先頭100件の制限。
-
-[9] list-stacks
+CloudFormationスタックとリソース
 https://docs.aws.amazon.com/cli/latest/reference/cloudformation/list-stacks.html
-状態フィルターと一覧取得。
-
-[10] list-stack-resources
 https://docs.aws.amazon.com/cli/latest/reference/cloudformation/list-stack-resources.html
-スタック内リソースの全件取得。
-
-[11] DeleteSecurityGroup
-https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DeleteSecurityGroup.html
-ENI、他SG参照、VPC関連付けに関する削除条件。
-
-[12] Set up replication for AWS DMS Step 5 Clean up AWS DMS resources
-https://docs.aws.amazon.com/dms/latest/userguide/CHAP_GettingStarted.Replication.html
-DMSタスク、インスタンス、エンドポイントと、その他のリソースを個別に削除する例。
-チュートリアルの他サービス削除指示を、そのまま今回の実環境へ適用しない。
-
-[13] Updating stacks using change sets
-https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/using-cfn-updating-stacks-changesets.html
-変更前の影響確認。
-
-[14] Back up an AWS DMS task using the AWS CLI and a JSON processor
-https://aws.amazon.com/blogs/database/back-up-an-aws-dms-task-using-the-aws-cli-and-a-json-processor/
-タスク設定の保存と再作成、ソーストランザクションログへの依存。
-
-[15] Creating tasks for ongoing replication using AWS DMS
-https://docs.aws.amazon.com/dms/latest/userguide/CHAP_Task.CDC.html
-CDC開始点、チェックポイント、DBログを使う仕組み。
-
-[16] DeleteReplicationTask
-https://docs.aws.amazon.com/dms/latest/APIReference/API_DeleteReplicationTask.html
-タスク削除と状態エラー。
-
-[17] describe-replication-configs
+DMS Serverless設定とMarker
 https://docs.aws.amazon.com/cli/latest/reference/dms/describe-replication-configs.html
-DMS Serverlessの設定とエンドポイント参照の調査。
+セキュリティグループ
+https://docs.aws.amazon.com/cli/latest/reference/ec2/describe-security-groups.html
+レプリケーションインスタンスの削除条件
+https://docs.aws.amazon.com/dms/latest/userguide/CHAP_ReplicationInstance.Deleting.html
 
-画像の参照範囲
-IMG_0759.JPGとIMG_0760.JPG 概要
-IMG_0761.JPG インスタンス別情報
-IMG_0762.JPG タスク状態と関連件数
-IMG_0763.JPG エンドポイント
-IMG_0764.JPGとIMG_0765.JPG SGと参照
-IMG_0766.JPGからIMG_0768.JPG CloudFormation管理状況
-
-画像は調査記録として参照し、画像内の記述を追加操作や削除の指示としては扱っていない。
+検証範囲
+AWS公式のコマンド仕様を参照して作成し、Bash構文と主要なjq集計を
+ローカルのサンプルで確認しています。実環境での権限、応答、対象状態は未確認です。
