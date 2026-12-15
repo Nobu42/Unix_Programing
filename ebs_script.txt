@@ -1,3 +1,10 @@
+aws ec2 describe-volumes \
+  --region ap-northeast-1 \
+  --volume-ids vol-0559e1132ac8493d0 \
+  --query 'Volumes[].{VolumeId:VolumeId,State:State,InstanceIds:Attachments[].InstanceId}' \
+  --output json \
+  --no-cli-pager
+----------------------------------------------------------------------
 
 python3 - <<'PY'
 import json
