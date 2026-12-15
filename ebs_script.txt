@@ -1,0 +1,29 @@
+python3 - <<'PY'
+import json
+from collections import Counter
+
+with open("ebs-investigation/targets_fcl.txt") as f:
+    ids = f.read().split()
+
+if len(ids) != 80 or len(set(ids)) != 80:
+    raise SystemExit(
+        f"対象数: {len(ids)}、重複除外後: {len(set(ids))}。"
+        "重複なしの80件になっているか確認してください。"
+    )
+
+with open("ebs-investigation/volumes_966469509938_ap-northeast-1.json") as f:
+    volumes = {v["VolumeId"]: v for v in json.load(f)["Volumes"]}
+
+counts = Counter(
+    volumes[i]["State"] if i in volumes else "not-found"
+    for i in ids
+)
+
+print("照合対象:", len(ids))
+print("未接続:", counts["available"])
+print("接続あり:", counts["in-use"])
+print("取得データに見つからない:", counts["not-found"])
+print("その他の状態:",
+      sum(n for s, n in counts.items()
+          if s not in ("available", "in-use", "not-found")))
+PY
