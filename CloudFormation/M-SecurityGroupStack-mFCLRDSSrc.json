@@ -1,0 +1,69 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "mFCLRDSSrc_sgrp Security Groupe Stack Cloudformation Template $Rev$",
+  "Resources": {
+    "mFCLRDSSrcSGI01": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "IpProtocol": "TCP",
+        "FromPort": "1521",
+        "ToPort": "1521",
+        "SourceSecurityGroupId": {
+          "Fn::ImportValue": "mFCLEc2BstSecurityGroup"
+        },
+        "GroupId": {
+          "Fn::ImportValue": "mFCLRDSSrcSecurityGroup"
+        }
+      }
+    },
+    "mFCLRDSSrcSGI03": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "IpProtocol": "TCP",
+        "FromPort": "1521",
+        "ToPort": "1521",
+        "SourceSecurityGroupId": {
+          "Fn::ImportValue": "mFCLEc2BatSecurityGroup"
+        },
+        "GroupId": {
+          "Fn::ImportValue": "mFCLRDSSrcSecurityGroup"
+        }
+      }
+    },
+    "mFCLRDSSrcSGI04": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "IpProtocol": "TCP",
+        "FromPort": "1521",
+        "ToPort": "1521",
+        "SourceSecurityGroupId": {
+          "Fn::ImportValue": "mFCLRDSTgtSecurityGroup"
+        },
+        "GroupId": {
+          "Fn::ImportValue": "mFCLRDSSrcSecurityGroup"
+        }
+      }
+    },
+    "mFCLRDSSrcSGE02": {
+      "Type": "AWS::EC2::SecurityGroupEgress",
+      "Properties": {
+        "IpProtocol": "TCP",
+        "FromPort": "1521",
+        "ToPort": "1521",
+        "DestinationSecurityGroupId": {
+          "Fn::ImportValue": "mFCLRDSTgtSecurityGroup"
+        },
+        "GroupId": {
+          "Fn::ImportValue": "mFCLRDSSrcSecurityGroup"
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "mFCLRDSSrcSecurityGroup": {
+      "Value": {
+        "Fn::ImportValue": "mFCLRDSSrcSecurityGroup"
+      }
+    }
+  }
+}

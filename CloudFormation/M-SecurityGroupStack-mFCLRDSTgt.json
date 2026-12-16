@@ -1,0 +1,83 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "mFCLRDSTgt_sgrp Security Groupe Stack Cloudformation Template $Rev$",
+  "Resources": {
+    "mFCLRDSTgtSGI01": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "IpProtocol": "TCP",
+        "FromPort": "1521",
+        "ToPort": "1521",
+        "SourceSecurityGroupId": {
+          "Fn::ImportValue": "mFCLEc2BstSecurityGroup"
+        },
+        "GroupId": {
+          "Fn::ImportValue": "mFCLRDSTgtSecurityGroup"
+        }
+      }
+    },
+    "mFCLRDSTgtSGI02": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "IpProtocol": "TCP",
+        "FromPort": "1521",
+        "ToPort": "1521",
+        "SourceSecurityGroupId": {
+          "Fn::ImportValue": "mFCLEc2BatSecurityGroup"
+        },
+        "GroupId": {
+          "Fn::ImportValue": "mFCLRDSTgtSecurityGroup"
+        }
+      }
+    },
+    "mFCLRDSTgtSGI03": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "IpProtocol": "TCP",
+        "FromPort": "1521",
+        "ToPort": "1521",
+        "SourceSecurityGroupId": {
+          "Fn::ImportValue": "mFCLEc2WbsSecurityGroup"
+        },
+        "GroupId": {
+          "Fn::ImportValue": "mFCLRDSTgtSecurityGroup"
+        }
+      }
+    },
+    "mFCLRDSTgtSGI05": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "IpProtocol": "TCP",
+        "FromPort": "1521",
+        "ToPort": "1521",
+        "SourceSecurityGroupId": {
+          "Fn::ImportValue": "mFCLEc2BoaSecurityGroup"
+        },
+        "GroupId": {
+          "Fn::ImportValue": "mFCLRDSTgtSecurityGroup"
+        }
+      }
+    },
+    "mFCLRDSTgtSGI06": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "IpProtocol": "TCP",
+        "FromPort": "1521",
+        "ToPort": "1521",
+        "SourceSecurityGroupId": {
+          "Fn::ImportValue": "mFCLEc2MasSecurityGroup"
+        },
+        "GroupId": {
+          "Fn::ImportValue": "mFCLRDSTgtSecurityGroup"
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "mFCLRDSTgtSecurityGroup": {
+      "Value": {
+        "Fn::ImportValue": "mFCLRDSTgtSecurityGroup"
+      }
+    }
+  }
+}
