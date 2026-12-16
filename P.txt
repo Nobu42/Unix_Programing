@@ -1,7 +1,95 @@
-関連タスクがある場合、インスタンスだけの削除は不可。 タスクが停止中でも、先に削除が必要。
-エンドポイントを残したまま、インスタンスの削除は可能。
-タスクが動いていなくても、インスタンスが残っている間は料金が発生する。
-今回のDMSインスタンスには一時停止操作がないため、インスタンス料金を止めるには削除が必要。
-タスクやエンドポイントの件数に対する独立した保有料金は、料金表に記載なし。 ただし、関連費用すべてがゼロになるかは未確認。
-available はインスタンスが利用可能な状態を示し、タスクが実行中であることは意味しない。
-今後タスクも使わないと確認できれば、タスクとインスタンスを削除し、エンドポイントとSGを残す方針が可能。
+【WOS】DMS用SGに関するCloudFormation変更・削除調査結果
+
+■ 1. スタックの依存関係
+
+M-SecurityGroupStack-Baseが公開する以下のExportを4スタックが参照している。
+
+Export名：mFCLDMSInsSecurityGroup
+
+・M-SecurityGroupStack-mFCLDMSIns
+・M-SecurityGroupStack-mFCLRDSDms
+・M-SecurityGroupStack-mFCLRDSTgt
+・M-SecurityGroupStack-mFCLRDSSrc
+
+AWSの仕様上、Import参照が残っているExportは削除・変更できないため、Baseスタックは最後に更新する。
+
+
+■ 2. 各スタックの変更・削除方針案
+
+① M-SecurityGroupStack-mFCLDMSIns
+・DMS用通信ルール10件を管理。
+・他の管理リソースや依存関係がなければスタック全体を削除。
+
+② M-SecurityGroupStack-mFCLRDSDms
+・テンプレートからmFCLRDSDmsSGI02のみ削除。
+
+③ M-SecurityGroupStack-mFCLRDSTgt
+・テンプレートからmFCLRDSTgtSGI04のみ削除。
+
+④ M-SecurityGroupStack-mFCLRDSSrc
+・テンプレートから以下の2件のみ削除。
+  mFCLRDSSrcSGI02
+  mFCLRDSSrcSGE01
+
+⑤ M-SecurityGroupStack-Base
+・mFCLDMSInsSecurityGroupおよび関連Outputs／Export定義のみ削除。
+・その他11件のSGは維持。
+・スタック全体は削除しない。
+
+
+■ 3. 推奨実施順序
+
+① DMSインスタンス5台の削除完了確認。
+② DMS用SGを使用するENIが0件であることを確認。
+③ RDS関連3スタックを更新し、対象4ルールを削除。
+④ DMS用通信ルール専用スタックを削除。
+⑤ 対象ExportのImport元が0件であることを確認。
+⑥ 他SGからの参照が0件であることを確認。
+⑦ Baseスタックを更新し、DMS用SG本体と関連Exportを削除。
+⑧ 対象外リソースが維持されていることを確認。
+
+※③と④の順序は追加依存関係の確認後に確定する。
+
+
+■ 4. 追加調査が必要な事項
+
+・関連5スタックの最新状態および全管理リソース。
+・各テンプレートの実際の定義内容。
+・追加のExport／Import依存関係。
+・ネストされたスタックの有無。
+・DeletionPolicy、Retain、削除保護の設定。
+・DMS用SGの追加VPC関連付けの有無。
+・テンプレート原本の管理場所および更新方法。
+
+
+■ 5. 作業時の注意事項
+
+・CloudFormation管理リソースはEC2コンソールから直接削除しない。
+・スタック更新時はChange Setで対象外の削除、変更、置換がないことを確認する。
+・各スタックの更新・削除完了を確認してから次へ進む。
+・更新失敗時は後続作業を中断し、イベントとロールバック状況を確認する。
+・RDS関連SG本体およびDMSと無関係な通信ルールは維持する。
+・CloudWatch Logsは今回の削除対象外とする。
+
+
+■ 6. AWS公式根拠
+
+Export／Importの制約
+https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/using-cfn-stack-exports.html
+
+SG削除時の依存関係
+https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DeleteSecurityGroup.html
+
+Change Set
+https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/using-cfn-updating-stacks-changesets.html
+
+DeletionPolicy
+https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-attribute-deletionpolicy.html
+
+
+■ 7. 現時点の判定
+
+上記方針は技術的に実現可能と考えられる。
+ただし、追加調査完了後に最終的な削除可否および実施順序を確定する。
+
+実環境への変更・削除は未実施。
