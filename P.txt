@@ -1,8 +1,3 @@
-# ファイル末尾の余分な空行を削除
-sed -i '${/^$/d;}' roles/rel/apache_rel/templates/tfcl/etc/httpd_rel/conf.d/3_client.conf.j2
+git commit -m "【FCLテスト】配信中継 httpd_rel の mod_remoteip に信頼プロキシ（ELB）の指定を追加 #136471"
 
-# 再ステージング
-git add roles/rel/apache_rel/templates/tfcl/etc/httpd_rel/conf.d/3_client.conf.j2
-
-# 再確認
-git diff --cached --check
+git push -u origin feature/mod_tfcl_rel_remoteip_20261217
