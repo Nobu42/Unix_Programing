@@ -1,9 +1,74 @@
-git commit -m "【FCLテスト】配信中継 httpd_rel の mod_remoteip に信頼プロキシ（ELB）の指定を追加 #136471"
+■① mainブランチの最新化・作業ブランチ作成
 
-git push -u origin feature/mod_tfcl_rel_remoteip_20261217
+git status
+git switch main
+git pull --ff-only origin main
+git switch -c feature/mod_pfcl_rel_remoteip_20261217
 
 
-お疲れ様です。
-FCLテスト環境のXFF対応（配信中継用）について、プルリクを作成しました。
-レビューをお願いいたします。
-（プルリクURL）
+■② 本番用の既存ファイルを確認
+
+cat roles/rel/apache_rel/files/pfcl/etc/httpd_rel/conf.d/3_client.conf
+
+# 本番固有の設定がある場合は維持すること
+
+
+■③ ディレクトリ作成
+
+mkdir -p roles/rel/apache_rel/templates/pfcl/etc/httpd_rel/conf.d
+
+
+■④ ファイル移動・リネーム
+
+git mv roles/rel/apache_rel/files/pfcl/etc/httpd_rel/conf.d/3_client.conf roles/rel/apache_rel/templates/pfcl/etc/httpd_rel/conf.d/3_client.conf.j2
+
+
+■⑤ ファイル編集
+
+vi roles/rel/apache_rel/templates/pfcl/etc/httpd_rel/conf.d/3_client.conf.j2
+
+
+■⑥ 修正後のファイル全文（既存設定がテスト環境と同じ場合）
+
+# 接続元のIPアドレスをクライアントIPに変更する
+RemoteIPHeader X-Forwarded-For
+# 前段ELBのサブネットを信頼する
+RemoteIPInternalProxy {{ vpc.subnet.prod_public_elb_subnet1 }} {{ vpc.subnet.prod_public_elb_subnet2 }}
+# 利用者が付与したX-Forwarded-Forを削除する
+RequestHeader unset X-Forwarded-For
+# True-Client-IPを削除する
+RequestHeader unset True-Client-IP
+
+# ELBからのアクセスの場合
+BrowserMatch "ELB-HealthChecker/1.0" is_ELB=true
+
+
+■⑦ ステージング・差分確認
+
+git add roles/rel/apache_rel/templates/pfcl/etc/httpd_rel/conf.d/3_client.conf.j2
+git status
+git diff --cached
+git diff --cached --check
+
+
+■⑧ コミット
+
+git commit -m "【FCL本番】配信中継 httpd_rel の mod_remoteip に信頼プロキシ（ELB）の指定を追加 #136468"
+
+
+■⑨ プッシュ
+
+git push -u origin feature/mod_pfcl_rel_remoteip_20261217
+
+
+■⑩ AWS CodeCommitでプルリクエスト作成
+
+リポジトリ：infra-ansible
+ターゲット：main
+ソース：feature/mod_pfcl_rel_remoteip_20261217
+
+【タイトル】
+【FCL本番】配信中継 httpd_rel の mod_remoteip に信頼プロキシ（ELB）の指定を追加 #136468
+
+【説明】
+チケット：https://redmine.digitalatelier.jp/issues/136468
