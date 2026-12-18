@@ -1,74 +1,8 @@
-【FCLテスト】XFF対応（配信中継）複眼チェックリスト
-チケット番号：#136471
+# mainブランチを最新化
+git pull --ff-only origin main
 
-■ 1. 作業前確認
-□ FCLテスト環境（tfcl）であること
-□ CLIサーバー（tfclcli001）であること
-□ 作業ディレクトリがtfcl用のinfra-ansibleであること
-□ Gitブランチがmainであること
-□ git pullが正常終了していること
-□ 今回の修正内容が取り込まれていること
+# CLB削除用の作業ブランチを作成
+git switch -c feature/delete_tfcl_uwp_blogadmin_clb-20261218
 
-■ 2. 対象サーバー確認
-□ インベントリがtfclであること
-□ Playbookがrel_servers.ymlであること
-□ 対象サーバー名と台数が作業予定と一致していること
-□ 本番環境（pfcl）が含まれていないこと
-
-■ 3. ドライラン（差分確認）
-ansible-playbook rel_servers.yml --tags=apache_rel -CD
-
-□ 適用タグがapache_relであること
-□ 「-CD」が付いていること（変更なしの事前確認）
-□ 3_client.conf以外に想定外の変更がないこと
-□ failed=0、unreachable=0であること
-□ no_logにより差分が非表示の場合は別途変更範囲を確認すること
-
-■ 4. 設定ファイル適用
-ansible-playbook rel_servers.yml --tags=apache_rel -D
-
-□ ドライラン時と同じPlaybook、タグ、対象サーバーであること
-□ 「-D」になっていること（実際に適用）
-□ failed=0、unreachable=0であること
-
-■ 5. 適用後の設定確認
-対象ファイル：/etc/httpd_rel/conf.d/3_client.conf
-
-□ 以下の設定が反映されていること
-
-RemoteIPHeader X-Forwarded-For
-RemoteIPInternalProxy 10.7.130.0/24 10.7.131.0/24
-RequestHeader unset X-Forwarded-For
-RequestHeader unset True-Client-IP
-
-□ 本番用サブネットが混入していないこと
-□ Jinja2の変数（{{ }}）が残っていないこと
-□ 既存のBrowserMatch設定が残っていること
-
-■ 6. Apacheリロード
-ansible-playbook rel_servers.yml --tags=httpd_rel_reload -D
-
-□ タグがhttpd_rel_reloadであること
-□ restartになっていないこと
-□ configtestが正常終了していること
-□ reloadがスキップされず正常終了していること
-□ failed=0、unreachable=0であること
-
-■ 7. エラーログ確認
-□ 作業実施時刻以降に新たなエラーが発生していないこと
-
-■ 8. 動作確認
-□ 許可された接続元から従来どおりアクセスできること
-□ IP制限対象でX-Forwarded-Forの偽装が拒否されること
-□ IP制限対象でTrue-Client-IPの偽装が拒否されること
-□ ELBのヘルスチェックが正常であること
-
-■ 9. 作業終了確認
-□ 各作業の証跡が取得できていること
-□ 異常や未確認事項が残っていないこと
-
-【注意事項】
-・各コマンドはEnterを押す前に確認する。
-・特に「-CD」と「-D」の違いに注意する。
-・インベントリ指定が省略される場合はデフォルトがtfclであることを確認する。
-・想定外の差分やエラーがあれば、次の作業に進む前に沖見さんに伝える。
+# 作成結果を確認
+git status -sb
