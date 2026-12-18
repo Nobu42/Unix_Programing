@@ -1,1 +1,17 @@
-grep -n -B 3 -A 25 'TestUwpBlogadminHttpsEClb:' 0_Stack/tfcl/3_TestFclLoadBalancerStack.yml
+① 対象CLBの定義を削除
+- 640～642行目：対象コメント
+- 643～664行目：対象CLBのネストスタック定義
+- 665行目：空行
+- 666行目以降：別のNLBのため削除しない
+現在の作業ブランチで実行してください。
+sed -i '640,665d' 0_Stack/tfcl/3_TestFclLoadBalancerStack.yml
+② 差分確認
+git diff --stat
+git diff
+期待する結果は以下です。
+1 file changed, 26 deletions(-)
+今回は親テンプレートの対象定義だけを削除します。共通テンプレート、SG、本番環境は変更しません。
+
+まだAWS上のCLBは削除されません。
+
+git diff の結果を送ってください。コミット前に確認します。
