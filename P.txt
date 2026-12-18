@@ -1,8 +1,1 @@
-# mainブランチを最新化
-git pull --ff-only origin main
-
-# CLB削除用の作業ブランチを作成
-git switch -c feature/delete_tfcl_uwp_blogadmin_clb-20261218
-
-# 作成結果を確認
-git status -sb
+grep -n -B 3 -A 25 'TestUwpBlogadminHttpsEClb:' 0_Stack/tfcl/3_TestFclLoadBalancerStack.yml
