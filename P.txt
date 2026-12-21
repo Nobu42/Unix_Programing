@@ -1,1 +1,1 @@
-git grep -nwoE 'shared/20_create_local_user|shared/22_create_sftp_user' -- ':(top,glob)*.yml'
+grep -nHE 'hosts:|shared/20_create_local_user|shared/22_create_sftp_user|when:|tags:|import_playbook:' site-tfcl.yml all.yml
