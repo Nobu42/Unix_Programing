@@ -1,1 +1,1 @@
-grep -nE 'hosts:|roles:|tags:|when:|20_create_local_user|22_create_sftp_user' bbt_servers.yml
+grep -HnE 'item\.(password|user_password)|update_password:|when:|no_log:|changed_when:|check_mode:|password_lock:' roles/shared/20_create_local_user/tasks/create_user.yml roles/shared/22_create_sftp_user/tasks/main.yml
