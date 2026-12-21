@@ -1,1 +1,1 @@
-grep -nE 'inventory|vault_password_file|log_path' ansible.cfg.template
+grep -nE 'operational_user_list|local_user_list|sftp_user_list|update_password' docs/example-vars.yml
