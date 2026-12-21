@@ -1,1 +1,1 @@
-grep -HnE '^[[:space:]]*(ansible.builtin.)?user:|state:|item.user_name|with_items:|loop:' roles/shared/20_create_local_user/tasks/create_user.yml roles/shared/22_create_sftp_user/tasks/main.yml
+grep -nE 'inventory|vault_password_file|log_path' ansible.cfg.template
