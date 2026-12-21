@@ -1,1 +1,1 @@
-sed -n '230,255p' docs/example-vars.yml | sed -E 's/(password[[:space:]]*:).*/\1 [MASKED]/'
+grep -nE 'local_user_list:|user_name:|password:|state:' inventories/tfcl/group_vars/bbt_servers/vars.yml | sed -E 's/(password[[:space:]]*:).*/\1 [MASKED]/'
