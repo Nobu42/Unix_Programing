@@ -1,1 +1,61 @@
-grep -nHE 'hosts:|shared/20_create_local_user|shared/22_create_sftp_user|when:|tags:|import_playbook:' site-tfcl.yml all.yml
+■ Ansible パスワード変更作業手順
+
+1. 踏み台サーバにログインする。
+
+2. Ansibleリポジトリへ移動する。
+   cd <infra-ansibleの配置先>
+
+3. masterブランチを最新化する。
+   git checkout master
+   git pull origin master
+
+4. 作業用ブランチを作成する。
+   git checkout -b <作業ブランチ名>
+
+5. 対象環境、対象ユーザー、パスワード変数の定義先を確認する。
+
+6. 対象のVaultファイルを開く。
+   ansible-vault edit <対象のvault.yml>
+
+7. 対象ユーザーのパスワード変数の値を新しいパスワードに変更し、保存する。
+
+8. 変更ファイルを確認する。
+   git status
+
+9. Playbookの構文を確認する。
+   ansible-playbook -i <インベントリ> <Playbook> --syntax-check
+
+10. 適用対象サーバを確認する。
+    ansible-playbook -i <インベントリ> <Playbook> -l <対象ホスト> --list-hosts
+
+11. パスワードが実行ログに出力されないことを確認する。
+
+12. ドライランを実施する。
+    ansible-playbook -i <インベントリ> <Playbook> -l <対象ホスト> -t <対象タグ> --check
+
+13. 変更予定の内容を確認し、想定外の変更がないことを確認する。
+
+14. 変更内容をコミット、プッシュする。
+    git add <対象のvault.yml>
+    git commit -m "対象ユーザーのパスワード変更"
+    git push origin <作業ブランチ名>
+
+15. プルリクエストを作成し、レビュー承認後にmasterへマージする。
+
+16. masterブランチを最新化する。
+    git checkout master
+    git pull origin master
+
+17. 手順10～13を再実施する。
+
+18. Ansibleを実行する。
+    ansible-playbook -i <インベントリ> <Playbook> -l <対象ホスト> -t <対象タグ>
+
+19. 実行結果を確認する。
+    failed=0
+    unreachable=0
+
+20. 新しいパスワードで認証できることを確認する。
+
+21. 再度ドライランを実施し、変更が残っていないことを確認する。
+    ansible-playbook -i <インベントリ> <Playbook> -l <対象ホスト> -t <対象タグ> --check
