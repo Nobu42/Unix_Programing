@@ -1,1 +1,1 @@
-grep -nE 'local_user_list:|user_name:|password:|state:' inventories/tfcl/group_vars/bbt_servers/vars.yml | sed -E 's/(password[[:space:]]*:).*/\1 [MASKED]/'
+sed -n '82,155p' inventories/tfcl/group_vars/all/vars.yml | grep -oE 'user_name:[[:space:]]*"?[[:alnum:]_-]+|vault_[[:alnum:]_]+_password'
