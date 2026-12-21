@@ -1,1 +1,1 @@
-git grep -nwoE 'vault_batch_usr_user_password|vault_k_hub_usr_password' -- inventories/tfcl roles group_vars files templates
+git grep -nwoE 'shared/20_create_local_user|shared/22_create_sftp_user' -- ':(top,glob)*.yml'
