@@ -1,1 +1,1 @@
-grep -nE 'operational_user_list|local_user_list|sftp_user_list|update_password' docs/example-vars.yml
+sed -n '230,255p' docs/example-vars.yml | sed -E 's/(password[[:space:]]*:).*/\1 [MASKED]/'
