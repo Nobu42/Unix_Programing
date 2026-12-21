@@ -1,1 +1,1 @@
-grep -Hno '^\$ANSIBLE_VAULT;' inventories/tfcl/group_vars/{all,bbt_servers}/vault.yml
+grep -HnoP '^\s*-?\s*(user_)?password:\s*(["\x27]?\{\{\s*[a-zA-Z_][a-zA-Z0-9_.]*)?' inventories/tfcl/group_vars/bbt_servers/sftp_user_list_vars.yml
