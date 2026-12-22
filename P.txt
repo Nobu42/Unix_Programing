@@ -1,1 +1,1 @@
-sed -n '23,45p' inventories/tfcl/group_vars/fbt_servers/vars.yml | grep -Eo 'htpasswd:|path:|users:|name:|password:|state:|\{\{[[:space:]]*[[:alnum:]_.]+'
+git grep -nEo 'vault_htpasswd_[[:alnum:]_]+' -- inventories/tfcl/ inventories/pfcl/
