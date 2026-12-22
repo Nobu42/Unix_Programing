@@ -1,3 +1,6 @@
+# RDSの定義およびマスターユーザー関連のファイルを検索
+git grep -IlE 'AWS::RDS::DBInstance|AWS::RDS::DBCluster|MasterUsername|MasterUserPassword|ManageMasterUserPassword'
+
 # 未検出6件についてGitの全ブランチの変更履歴を確認
 for n in 6 9 13 14 17 326; do
   id=$(awk -v n="$n" 'NR==n {print $1}' ~/fcl_sftp.txt)
