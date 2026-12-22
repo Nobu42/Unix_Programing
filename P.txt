@@ -1,3 +1,7 @@
+# パスワード関連の変数名と参照形式を確認（値は表示しない）
+grep -Eo 'user_password:|vault_[[:alnum:]_.-]+' inventories/pfcl/group_vars/s_fap_servers/sftp_user_list_vars.yml | head -20
+
+
 # Ubuntuのinfra-ansible直下で、下のブロック全体を貼り付けて実行
 python3 - <<'PY'
 from pathlib import Path
