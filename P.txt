@@ -1,2 +1,2 @@
-# 本番環境の認証ファイル・ユーザー名・参照変数を確認
-sed -n '166,190p' inventories/pfcl/group_vars/s_rep_servers/vars.yml | grep -Eo "(path|name):[[:space:]]*['\"]?[-[:alnum:]_./]+|vault_htpasswd_[[:alnum:]_]+"
+# N01・N02のBasic認証ファイルの参照元を確認
+git grep -niE '^[[:space:]]*AuthUserFile[[:space:]]+.*N0[12]_htpasswd' -- roles/s_rep/
