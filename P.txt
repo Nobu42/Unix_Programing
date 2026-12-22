@@ -1,3 +1,19 @@
+# 未検出6件についてGitの全ブランチの変更履歴を確認
+for n in 6 9 13 14 17 326; do
+  id=$(awk -v n="$n" 'NR==n {print $1}' ~/fcl_sftp.txt)
+  [ -n "$id" ] || continue
+  echo "===== 一覧 ${n}行目 ====="
+  pattern="^[[:space:]-]*user_name:[[:space:]]*['\"]?${id//./[.]}['\"]?[[:space:]]*(#.*)?$"
+  git log --all --no-color --format='COMMIT %h %cs' -p -U0 -G"$pattern" -- '*.yml' '*.yaml' |
+  awk -v p="$pattern" '
+    /^COMMIT / {commit=$0}
+    /^diff --git / {file=$3}
+    /^[-+]/ && substr($0,2) ~ p {
+      print commit, (substr($0,1,1)=="-" ? "削除" : "追加"), file
+    }'
+done
+
+
 # Ubuntu（WSL）の infra-ansible 直下で、全体をまとめて実行
 python3 - <<'PY'
 from pathlib import Path
