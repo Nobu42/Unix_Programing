@@ -1,2 +1,2 @@
-# N01・N02の認証設定ファイルの読み込み元を確認
-git grep -niE 'Include.*(N01_auth|N02_auth)' -- roles/s_rep/
+# N01・N02のドメイン名を確認
+grep -inE 'ServerName|ServerAlias' roles/s_rep/apache_ft/templates/pfcl/etc/httpd_ft/vhost/N0[12].conf
