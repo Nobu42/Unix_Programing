@@ -1,1 +1,1 @@
-sed -n '54,82p' roles/shared/15_config_apache/tasks/main.yml | grep -Eo '^[[:space:]-]*[[:alnum:]_.]+:|\{\{[[:space:]]*[[:alnum:]_.]+'
+git grep -nEo '^[[:space:]]*htpasswd[[:space:]]*:' -- inventories/tfcl/ inventories/pfcl/
