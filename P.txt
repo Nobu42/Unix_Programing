@@ -1,2 +1,2 @@
-# N01・N02のBasic認証ファイルの参照元を確認
-git grep -niE '^[[:space:]]*AuthUserFile[[:space:]]+.*N0[12]_htpasswd' -- roles/s_rep/
+# N01・N02のBasic認証の適用範囲を確認
+grep -inE 'Location|Directory|Files|AuthType|Require|Satisfy|Allow from' roles/s_rep/apache_ft/files/pfcl/etc/httpd_ft/auth/N0[12]_auth.conf
