@@ -1,1 +1,1 @@
-git grep -nEo '^[[:space:]]*htpasswd[[:space:]]*:' -- inventories/tfcl/ inventories/pfcl/
+sed -n '23,45p' inventories/tfcl/group_vars/fbt_servers/vars.yml | grep -Eo 'htpasswd:|path:|users:|name:|password:|state:|\{\{[[:space:]]*[[:alnum:]_.]+'
