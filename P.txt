@@ -1,2 +1,2 @@
-# 複数ファイルで参照されている同名のVault変数を抽出
-cut -d: -f1,3 ~/vault_basic.txt | sort -u | cut -d: -f2 | sort | uniq -cd
+# Apache設定ロールの呼び出し元を確認
+git grep -nE 'shared/15_config_apache|s_rep/apache_ft' -- '*.yml'
