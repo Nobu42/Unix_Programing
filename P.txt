@@ -1,2 +1,2 @@
-# N01・N02のBasic認証の適用範囲を確認
-grep -inE 'Location|Directory|Files|AuthType|Require|Satisfy|Allow from' roles/s_rep/apache_ft/files/pfcl/etc/httpd_ft/auth/N0[12]_auth.conf
+# N01・N02の認証設定ファイルの読み込み元を確認
+git grep -niE 'Include.*(N01_auth|N02_auth)' -- roles/s_rep/
