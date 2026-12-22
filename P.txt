@@ -1,2 +1,2 @@
-# Apache設定の実行条件・タグ・再起動関連処理を確認
-grep -nHE 'tags:|when:|notify:|restart|reload|htpasswd:|include_role:|import_role:|no_log:' roles/{s_rep/apache_ft,shared/15_config_apache}/tasks/main.yml
+# Apacheの停止・起動・再起動・リロード処理を確認
+git grep -niE 'restart|reload|graceful|stopped|started|notify:|systemd:|service:' -- s_rep_servers.yml 'roles/s_rep/apache_ft/*.yml' 'roles/shared/15_config_apache/*.yml'
