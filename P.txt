@@ -1,2 +1,2 @@
-# Apacheの停止・起動・再起動・リロード処理を確認
-git grep -niE 'restart|reload|graceful|stopped|started|notify:|systemd:|service:' -- s_rep_servers.yml 'roles/s_rep/apache_ft/*.yml' 'roles/shared/15_config_apache/*.yml'
+# Linux・SFTPユーザーのパスワード変数の参照元をリポジトリ全体から確認
+git grep -nIwoE 'vault_((front_admin|back_admin|infra_admin|infra_usr|jboss|bo_play_usr|hinemos|batch_usr|contents_sftp_usr)_user_password|k_hub_usr_password)'
