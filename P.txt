@@ -1,1 +1,2 @@
-grep -Hno '^\$ANSIBLE_VAULT;' inventories/{tfcl,pfcl}/group_vars/{all,fbt_servers,rel_servers,rep_servers,s_rep_servers}/vault.yml
+# 本番環境の認証ファイル・ユーザー名・参照変数を確認
+sed -n '166,190p' inventories/pfcl/group_vars/s_rep_servers/vars.yml | grep -Eo "(path|name):[[:space:]]*['\"]?[-[:alnum:]_./]+|vault_htpasswd_[[:alnum:]_]+"
