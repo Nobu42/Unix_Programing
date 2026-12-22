@@ -1,1 +1,1 @@
-grep -niEo '[[:alnum:]_.-]*(htpasswd|basic[_-]?auth|AuthUserFile)[[:alnum:]_.-]*:?' roles/shared/15_config_apache/tasks/main.yml
+sed -n '54,82p' roles/shared/15_config_apache/tasks/main.yml | grep -Eo '^[[:space:]-]*[[:alnum:]_.]+:|\{\{[[:space:]]*[[:alnum:]_.]+'
