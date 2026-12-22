@@ -1,3 +1,84 @@
+# Ubuntu（WSL）の infra-ansible 直下で、全体をまとめて実行
+python3 - <<'PY'
+from pathlib import Path
+from collections import defaultdict, Counter
+import re
+try:
+    import yaml
+except ImportError:
+    raise SystemExit("このPython環境ではPyYAMLが使えません。")
+folder = Path("inventories/pfcl/group_vars/s_fap_servers")
+src = folder / "sftp_user_list_vars.yml"
+ids = Path.home() / "fcl_sftp.txt"
+if not src.is_file() or not ids.is_file():
+    raise SystemExit("infra-ansible直下で実行し、~/fcl_sftp.txt の有無を確認してください。")
+lines = ids.read_text(encoding="utf-8-sig").splitlines()
+rows = {s.split()[0]: i for i,s in enumerate(lines,1) if s.strip()}
+if len(rows) != 343:
+    raise SystemExit(f"一覧は重複除外後 {len(rows)} 件です。前回の343件と異なるため中断しました。")
+text = src.read_text(encoding="utf-8-sig")
+records = defaultdict(list)
+seen = set()
+def walk(node):
+    if not isinstance(node, (dict,list)) or id(node) in seen:
+        return
+    seen.add(id(node))
+    if isinstance(node, dict):
+        name = node.get("user_name")
+        if isinstance(name,str) and name in rows:
+            records[name].append(node)
+        node = node.values()
+    for item in node:
+        walk(item)
+try:
+    for doc in yaml.load_all(text, Loader=yaml.BaseLoader):
+        walk(doc)
+except yaml.YAMLError as e:
+    pos = getattr(e, "problem_mark", None)
+    raise SystemExit("YAMLの読取エラー" + (f" 行 {pos.line+1}" if pos else ""))
+def report(label, group):
+    nums = sorted(rows[n] for n in group)
+    print(label, len(nums), "件", (" 一覧行 " + ", ".join(map(str,nums))) if 0<len(nums)<=12 else "")
+print("一覧",len(rows),"件 / 本番s_fapのuser_name一致",len(records),"件")
+missing = rows.keys() - records.keys()
+report("このファイルで未検出", missing)
+if len(records) != 337:
+    raise SystemExit("前回の337件と差があります。ここで集計を終了します。")
+report("未検出のうちコメント行に同じIDあり", [n for n in missing if re.search(r"(?m)^\s*#[^\n]*?(?<![\w.-])"+re.escape(n)+r"(?![\w.-])", text)])
+report("同じIDの定義が複数", [n for n,v in records.items() if len(v)>1])
+direct = {}
+other = []
+absent = []
+state_other = []
+for n,items in records.items():
+    if len(items)!=1: continue
+    item = items[0]
+    ref = re.fullmatch(r"\s*\{\{\s*(vault_[A-Za-z0-9_]+)\s*\}\}\s*", str(item.get("user_password","")))
+    if ref:
+        direct[n] = ref[1]
+    else:
+        other.append(n)
+    state = item.get("user_state","present")
+    if state == "absent": absent.append(n)
+    elif state != "present": state_other.append(n)
+counts = Counter(direct.values())
+print("user_password が vault_ 変数を直接参照",len(direct),"件 / 変数の種類",len(counts))
+report("直接参照を確認できず（未設定や別形式を含む）",other)
+report("同一変数を複数IDで参照", [n for n,v in direct.items() if counts[v]>1])
+report("user_state が absent",absent)
+report("user_state がその他の値・式",state_other)
+encrypted = []
+for f in folder.iterdir():
+    if f.is_file() and not f.is_symlink() and f.suffix in (".yml",".yaml"):
+        with f.open("rb") as h:
+            if h.read(15).startswith(b"$ANSIBLE_VAULT;"):
+                encrypted.append(f.name)
+print("同じフォルダでVault暗号化ヘッダーあり", ", ".join(sorted(encrypted)) or "検出なし")
+PY
+
+
+
+
 # パスワード関連の変数名と参照形式を確認（値は表示しない）
 grep -Eo 'user_password:|vault_[[:alnum:]_.-]+' inventories/pfcl/group_vars/s_fap_servers/sftp_user_list_vars.yml | head -20
 
