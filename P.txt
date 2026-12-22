@@ -1,1 +1,1 @@
-git grep -nEo 'vault_htpasswd_[[:alnum:]_]+' -- inventories/tfcl/ inventories/pfcl/
+grep -Hno '^\$ANSIBLE_VAULT;' inventories/{tfcl,pfcl}/group_vars/{all,fbt_servers,rel_servers,rep_servers,s_rep_servers}/vault.yml
