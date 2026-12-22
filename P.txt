@@ -1,2 +1,2 @@
-# N01・N02のドメイン名を確認
-grep -inE 'ServerName|ServerAlias' roles/s_rep/apache_ft/templates/pfcl/etc/httpd_ft/vhost/N0[12].conf
+# 同一ファイル内で複数回参照されているVault変数を抽出
+cut -d: -f1,3 ~/vault_basic.txt | sort | uniq -cd
