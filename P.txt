@@ -1,2 +1,27 @@
-# Linux・SFTPユーザーのパスワード変数の参照元をリポジトリ全体から確認
-git grep -nIwoE 'vault_((front_admin|back_admin|infra_admin|infra_usr|jboss|bo_play_usr|hinemos|batch_usr|contents_sftp_usr)_user_password|k_hub_usr_password)'
+# Ubuntuのinfra-ansible直下で、下のブロック全体を貼り付けて実行
+python3 - <<'PY'
+from pathlib import Path
+import re
+rows = (Path.home() / "fcl_sftp.txt").read_text(encoding="utf-8-sig").splitlines()
+ids = [s.split()[0] for s in rows if s.strip()]
+target = set(ids)
+print("一覧", len(ids), "重複除外後", len(target), "重複行", len(ids)-len(target))
+print("k_hub_usr", "一覧にあり" if "k_hub_usr" in target else "一覧になし")
+key = re.compile(r"""(?:^|[,{])\s*(?:-\s+)?['"]?user_name['"]?\s*:\s*['"]?([\w.-]+)['"]?\s*(?=$|[,}#])""")
+total = set()
+for env in ("pfcl", "tfcl"):
+    root = Path("inventories", env)
+    if not root.is_dir():
+        raise SystemExit(f"{root} がありません。実行場所を確認してください")
+    found = set()
+    for f in root.rglob("*.y*ml"):
+        if f.suffix not in (".yml", ".yaml") or not f.is_file(): continue
+        lines = f.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+        hits = {m[1] for s in lines for m in key.finditer(s.split("#",1)[0])} & target
+        if hits:
+            print(f, len(hits))
+            found.update(hits)
+    print(env, "一致", len(found), "未検出", len(target-found))
+    total.update(found)
+print("いずれかに一致", len(total), "両方で未検出", len(target-total))
+PY
