@@ -1,2 +1,2 @@
-# 同一ファイル内で複数回参照されているVault変数を抽出
-cut -d: -f1,3 ~/vault_basic.txt | sort | uniq -cd
+# 複数ファイルで参照されている同名のVault変数を抽出
+cut -d: -f1,3 ~/vault_basic.txt | sort -u | cut -d: -f2 | sort | uniq -cd
