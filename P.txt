@@ -1,3 +1,8 @@
+# RAAのリモートアクセスユーザー変更手順を確認
+pdftotext -layout "$HOME/05.製品マニュアル/02.Remote Access Auditor/Ver5.4.1/raa541_manipulationguide.pdf" - |
+sed -n '800,895p' |
+sed '/^[[:space:]]*$/d'
+
 
 # RAAのユーザー管理とパスワード設定に関する注意事項を確認
 pdftotext -layout "$HOME/05.製品マニュアル/02.Remote Access Auditor/Ver5.4.1/raa541_manipulationguide.pdf" - |
