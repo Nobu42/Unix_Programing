@@ -1,0 +1,184 @@
+パスワード変更方法および影響範囲調査結果
+
+■1．Linux OSユーザー
+
+【Ansible経由】
+対象ユーザーのVault変数を変更し、対象サーバーに適用。
+
+【直接変更】
+対象サーバーで passwd <ユーザー名> を実行。
+
+【影響範囲】
+・パスワード変更のみの場合、通常はOS停止不要。
+・旧パスワードを使用するログインやバッチ処理の認証に影響。
+
+【調査根拠】
+・inventories/{pfcl,tfcl}/group_vars/all/vars.yml
+・roles/shared/20_create_local_user/tasks/create_user.yml（11行目）
+・Ansible公式ドキュメント（userモジュール）
+https://docs.ansible.com/projects/ansible/latest/collections/ansible/builtin/user_module.html
+・Linux passwdコマンド
+https://man7.org/linux/man-pages/man1/passwd.1.html
+
+
+■2．Linux SFTPユーザー
+
+【Ansible経由】
+対象ユーザーのVault変数を変更し、対象サーバーに適用。
+
+【直接変更】
+対象サーバーで passwd <ユーザー名> を実行。
+
+【影響範囲】
+・パスワード変更のみの場合、通常はサービス停止不要。
+・パスワード認証を使用する転送元の接続設定変更が必要。
+・旧パスワードによる自動転送の失敗リスクあり。
+
+【調査根拠】
+・inventories/pfcl/group_vars/s_fap_servers/sftp_user_list_vars.yml
+・roles/shared/22_create_sftp_user/tasks/main.yml（9行目）
+・SFTPユーザー一覧とAnsible定義の照合結果
+　全343件（維持設定331件、削除指定6件、定義未検出6件）
+・Ansible公式ドキュメント（userモジュール）
+https://docs.ansible.com/projects/ansible/latest/collections/ansible/builtin/user_module.html
+
+
+■3．Basic認証ユーザー
+
+【Ansible経由】
+対象ユーザーのVault変数を変更し、Apacheの認証ファイルに反映。
+
+【直接変更】
+htpasswd <既存の認証ファイル> <ユーザー名> を実行。
+
+【影響範囲】
+・認証ファイルの更新のみの場合、通常はApache再起動不要。
+・利用者および認証情報を保持する連携先の設定変更が必要。
+・n01usrとn02usrは同一のVault変数を参照しており、変数変更時は両方に影響。
+
+【調査根拠】
+・inventories/pfcl/group_vars/s_rep_servers/vars.yml（170・184行目）
+・roles/shared/15_config_apache/tasks/main.yml（64～73行目）
+・共通参照変数：vault_htpasswd_n01usr
+・Ansible公式ドキュメント（htpasswdモジュール）
+https://docs.ansible.com/projects/ansible/latest/collections/community/general/htpasswd_module.html
+・Apache公式ドキュメント
+https://httpd.apache.org/docs/2.4/programs/htpasswd.html
+
+
+■4．Hinemosユーザー（管理画面）
+
+【変更方法】
+Hinemosクライアントのアカウント［ユーザ］ビューから対象ユーザーを選択し、［パスワード変更］から変更。
+
+【影響範囲】
+・対象ユーザーのログインおよび同一アカウントを利用する連携処理に影響。
+・外部認証有効時は、システムユーザーのみHinemos上で変更可能。
+
+【調査根拠】
+・Hinemos 7.0 基本機能マニュアル
+　ja_Base_Linux_7.0_rev41.pdf
+　4.3.5.4.1 操作手順（P.495）
+
+
+■5．Remote Access Auditor（RAA）ユーザー
+
+【管理ツール経由】
+Remote Access Settingの［ユーザー設定］から対象ユーザーを選択し、［変更］からパスワードを変更。
+
+【Windowsとの関係】
+・Remote Access Settingで作成したユーザーは、RAA導入先のWindowsローカルユーザーとして登録される。
+・Active Directory管理の場合はAD側で変更。
+・Windows側で直接変更した場合のRAA側の追加設定要否は未確認。
+
+【影響範囲】
+・対象ユーザーのリモート接続に影響。
+・保存済み認証情報がある場合は更新が必要。
+・管理ツールでの変更時は既存のユーザー役割および操作制限を維持する必要あり。
+
+【調査根拠】
+・Remote Access Auditor Ver5.4.1 操作説明書
+　raa541_manipulationguide.pdf
+　3.2.3 リモートアクセスユーザーの変更（P.15～17）
+　FAQ「Active Directory環境で使用できますか。」
+・pdftotextによる抽出結果
+　779行目、904行目：Windowsローカルユーザーとして作成
+　6103～6105行目：Active Directory環境での管理方法
+
+
+■6．Windowsユーザー（Windowsのみで管理）
+
+【直接変更】
+対象サーバーで管理者権限により以下を実行し、対話形式でパスワードを再設定。
+net user <ユーザー名> *
+
+【影響範囲】
+・対象ユーザーのログインに影響。
+・Windowsサービスやタスクスケジューラで対象ユーザーのパスワードを使用している場合は設定変更が必要。
+・設定変更漏れによるサービス起動失敗やタスク実行失敗のリスクあり。
+
+【調査根拠】
+・Microsoft公式ドキュメント（net user）
+https://learn.microsoft.com/ja-jp/windows-server/administration/windows-commands/net-user
+・Microsoft公式ドキュメント（サービスアカウント）
+https://learn.microsoft.com/en-us/windows/win32/services/service-user-accounts
+・Microsoft公式ドキュメント（タスクスケジューラ）
+https://learn.microsoft.com/ja-jp/windows-server/administration/windows-commands/schtasks-change
+
+
+■7．DBマスターユーザー（RDS）
+
+【CloudFormation経由】
+親スタックの対象DBパスワードパラメータを変更し、変更セットの内容を確認後、スタックを更新。
+
+【直接変更】
+AWSマネジメントコンソールのRDSから対象DBインスタンスのマスターパスワードを変更。
+
+【影響範囲】
+・マスターパスワード変更のみの場合、DB停止なし。
+・対象アカウントを使用するアプリケーションやバッチの接続設定変更が必要。
+・旧パスワードによるDB再接続時に認証失敗のリスクあり。
+
+【調査根拠】
+・CloudFormationテンプレート（親スタック）
+　0_Stack/pfcl/5_ProdFclRdsStack.yml
+　0_Stack/tfcl/5_TestFclRdsStack.yml
+・CloudFormationテンプレート（子スタック）
+　1_BaseStack/5-1_RdsOracleStack.v2.yml
+　3_AddStack/pfcl/5-1_RdsMariaStack.v2.yml
+　3_AddStack/tfcl/5-1_RdsMariaStack.v2.yml
+・テンプレート検索結果
+　MasterUserPassword: !Ref DBPassword
+・FCLではOracle、MariaDBの管理定義を確認。MySQLの管理状況は未確認。
+・AWS公式ドキュメント（DBインスタンスの設定）
+https://docs.aws.amazon.com/ja_jp/AmazonRDS/latest/UserGuide/USER_ModifyInstance.Settings.html
+
+
+■8．一般DBユーザー（Oracle／MySQL／MariaDB）
+
+【直接変更】
+各DBに接続し、ALTER USER等のSQLによりパスワードを変更。
+
+【影響範囲】
+・対象ユーザーを使用するアプリケーションやバッチの接続設定変更が必要。
+・旧パスワードによるDB再接続時に認証失敗のリスクあり。
+・FCLにおける一般DBユーザーの管理元は未確認。
+
+【調査根拠】
+・Oracle公式ドキュメント（ALTER USER）
+https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/ALTER-USER.html
+・MySQL公式ドキュメント（Assigning Account Passwords）
+https://dev.mysql.com/doc/refman/8.4/en/assigning-passwords.html
+・MariaDB公式ドキュメント（ALTER USER）
+https://mariadb.com/docs/server/reference/sql-statements/account-management-sql-statements/alter-user
+
+
+■9．変更方法に関する共通注意事項
+
+・Ansible、CloudFormation管理対象は、直接変更による管理元との不整合や再適用時の上書きに注意。
+・Ansible適用時は対象外ユーザーの変更や削除、関連設定の変更有無を事前確認。
+・CloudFormation更新時は変更セットで対象外リソースの変更や置換有無を事前確認。
+・変更前に利用者および連携先との切替調整が必要。
+
+※AnsibleおよびCloudFormationの調査対象はFCL。
+※実環境でのパスワード変更および変更後の動作確認は未実施。
