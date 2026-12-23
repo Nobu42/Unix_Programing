@@ -22,6 +22,13 @@ git --no-pager grep -nEo '^[[:space:]]*([[:alnum:]]+DBPassword:|NoEcho:[[:space:
 0_Stack/pfcl/5_ProdFclRdsStack.yml \
 0_Stack/tfcl/5_TestFclRdsStack.yml
 
+
+# DBパスワードの設定項目を確認（値は非表示）
+git --no-pager grep -niEo '^[[:space:]]*([[:alnum:]]+DBPassword:|NoEcho:|Default:|Type:[[:space:]]*String)' -- \
+0_Stack/pfcl/5_ProdFclRdsStack.yml \
+0_Stack/tfcl/5_TestFclRdsStack.yml | awk -F: '$2>=55 && $2<=102'
+
+
 ＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊
 # 未検出6件についてGitの全ブランチの変更履歴を確認
 for n in 6 9 13 14 17 326; do
