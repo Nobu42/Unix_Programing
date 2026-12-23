@@ -1,3 +1,11 @@
+
+# Hinemos 7系のマニュアル関連ファイルを検索
+find ../Hinemos\ 7* -type f \
+  \( -iname '*.pdf' -o -iname '*manual*' -o -iname '*マニュアル*' -o -iname '*操作手順*' \) \
+  ! -name '*Zone.Identifier*' | sort
+
+
+
 # RDSの定義およびマスターユーザー関連のファイルを検索
 git grep -IlE 'AWS::RDS::DBInstance|AWS::RDS::DBCluster|MasterUsername|MasterUserPassword|ManageMasterUserPassword'
 
