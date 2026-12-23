@@ -5,6 +5,13 @@ git grep -IlE 'AWS::RDS::DBInstance|AWS::RDS::DBCluster|MasterUsername|MasterUse
 git grep -inEo '[[:alnum:]_.-]*Rds(Oracle|Maria|MySQL|Aurora)[[:alnum:]_.-]*\.ya?ml' -- '*/pfcl/*' '*/tfcl/*'
 
 
+# Oracle・MariaDBのマスターユーザーとパスワードの参照方法を確認
+git --no-pager grep -nEo '^[[:space:]]*(MasterUsername|MasterUserPassword|ManageMasterUserPassword):[[:space:]]*(!Ref[[:space:]]+[[:alnum:]_]+|!Sub|!Join|!If|!FindInMap|!GetAtt)?|resolve:(secretsmanager|ssm-secure):' -- \
+1_BaseStack/5-1_RdsOracleStack.v2.yml \
+3_AddStack/pfcl/5-1_RdsMariaStack.v2.yml \
+3_AddStack/tfcl/5-1_RdsMariaStack.v2.yml
+
+
 ＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊
 # 未検出6件についてGitの全ブランチの変更履歴を確認
 for n in 6 9 13 14 17 326; do
