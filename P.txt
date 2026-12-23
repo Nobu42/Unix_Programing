@@ -11,6 +11,11 @@ git --no-pager grep -nEo '^[[:space:]]*(MasterUsername|MasterUserPassword|Manage
 3_AddStack/pfcl/5-1_RdsMariaStack.v2.yml \
 3_AddStack/tfcl/5-1_RdsMariaStack.v2.yml
 
+# 本番・テストのDBパスワードの参照方法を確認
+git --no-pager grep -nEo '^[[:space:]]*DBPassword:[[:space:]]*(!Ref[[:space:]]+[[:alnum:]_]+|!Sub|!Join|!If|!FindInMap|!GetAtt)?|resolve:(secretsmanager|ssm-secure):' -- \
+0_Stack/pfcl/5_ProdFclRdsStack.yml \
+0_Stack/tfcl/5_TestFclRdsStack.yml
+
 
 ＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊
 # 未検出6件についてGitの全ブランチの変更履歴を確認
