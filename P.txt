@@ -8,7 +8,8 @@ find ../Hinemos\ 7* -type f \
 # パスワード変更に関する記載を検索
 pdftotext -layout "../Hinemos 7.0.4/ja_Base_Linux_7.0_rev41.pdf" - | grep -nE 'パスワード変更|パスワードの変更|ユーザの変更' | head -30
 
-
+# Hinemosユーザのパスワード変更手順と注意事項を確認
+pdftotext -layout "../Hinemos 7.0.4/ja_Base_Linux_7.0_rev41.pdf" - | sed -n '28335,28380p'
 
 ＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊
 # RDSの定義およびマスターユーザー関連のファイルを検索
