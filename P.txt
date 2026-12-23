@@ -17,6 +17,11 @@ git --no-pager grep -nEo '^[[:space:]]*DBPassword:[[:space:]]*(!Ref[[:space:]]+[
 0_Stack/tfcl/5_TestFclRdsStack.yml
 
 
+# DBパスワードのパラメータ定義とNoEcho設定を確認
+git --no-pager grep -nEo '^[[:space:]]*([[:alnum:]]+DBPassword:|NoEcho:[[:space:]]*(true|false|True|False))' -- \
+0_Stack/pfcl/5_ProdFclRdsStack.yml \
+0_Stack/tfcl/5_TestFclRdsStack.yml
+
 ＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊
 # 未検出6件についてGitの全ブランチの変更履歴を確認
 for n in 6 9 13 14 17 326; do
