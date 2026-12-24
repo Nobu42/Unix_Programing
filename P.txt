@@ -1,3 +1,57 @@
+# 作業ブランチ確認・誤操作防止
+(
+set -e
+
+BRANCH=feature/fix_tfcl_loadbalancer_stack-20261223
+FILE=0_Stack/tfcl/3_TestFclLoadBalancerStack.yml
+
+[ "$(git branch --show-current)" = "$BRANCH" ] || exit 1
+
+# 対象ファイルのみステージング
+git add "$FILE"
+
+# コミット対象確認
+git diff --cached --stat
+
+# コミット
+git commit -m "【FCLテスト】CloudFormationのALB参照先およびNLB環境名の修正 #136612" -- "$FILE"
+
+# リモートへpush
+git push -u origin "$BRANCH"
+
+# 最終確認
+git status
+)
+
+■背景
+CLB削除作業において、CloudFormationの変更セット作成時に
+未定義リソースへの参照エラーが発生したため、
+対象CLBはAWSマネジメントコンソールから手動削除済みです。
+
+■原因
+Git管理テンプレートに未定義リソースへの参照が6か所残っており、
+AWS上の現行テンプレートとの間に差異が存在していました。
+過去に修正コミット（892fd183）が存在しますが、
+mainには反映されていないことを確認しました。
+
+■対応内容
+CLBのドリフト解消に向けて、AWS現行テンプレートに合わせ、
+以下の7か所を修正しました。
+
+・ALB参照先の修正（6か所）
+  TestFclRepUsgHttpsEAlbStack
+  → TestFclRepFclHttpsEAlbStack
+
+・SFTP用NLBのEnvName修正（1か所）
+  Prod → !Ref EnvName
+
+■確認結果
+・変更対象は1ファイル、7行追加・7行削除
+・既存の文字コードおよび改行コードを維持
+・変更セット作成に成功したテンプレートとの設定差分なし
+
+
+＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊
 # 検証フォルダに移動
 cd ~/diff_CFN
 
