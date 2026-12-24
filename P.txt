@@ -1,3 +1,32 @@
+cd ~/diff_CFN
+
+# 比較対象
+GIT=3_TestFclLoadBalancerStack.yml
+AWS=TestFclLoadBalancerStack_modified.yml
+
+# ① 全差分をファイルに保存
+diff -u "$GIT" "$AWS" > diff_all.txt
+
+# ② エラー原因となった参照先6か所の差分
+echo "=== 参照先の差分 ==="
+grep -E '^[+-].*TestFclRep(Usg|Fcl)HttpsEAlbStack' diff_all.txt
+
+# ③ 各ファイルの参照先と行番号
+echo "=== Git側 ==="
+grep -nE 'TestFclRep(Usg|Fcl)HttpsEAlbStack' "$GIT"
+
+echo "=== AWS側 ==="
+grep -nE 'TestFclRep(Usg|Fcl)HttpsEAlbStack' "$AWS"
+
+# ④ コメント・空行を除いた設定上の差分
+echo "=== 設定上の差分 ==="
+grep -E '^[+-]' diff_all.txt \
+  | grep -vE '^(\+\+\+|---|[+-][[:space:]]*#|[+-][[:space:]]*$)'
+  
+
+
+＊＊＊＊＊＊＊＊＊＊＊＊＊
+
 # RAAのリモートアクセスユーザー変更手順を確認
 pdftotext -layout "$HOME/05.製品マニュアル/02.Remote Access Auditor/Ver5.4.1/raa541_manipulationguide.pdf" - |
 sed -n '800,895p' |
