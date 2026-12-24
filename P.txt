@@ -1,5 +1,26 @@
 cd ~/diff_CFN
 
+GIT=3_TestFclLoadBalancerStack.yml
+AWS=TestFclLoadBalancerStack_modified.yml
+
+# 改行コードの確認
+file "$GIT" "$AWS"
+
+# 設定上の差分だけを抽出して保存
+diff -u --strip-trailing-cr -Z "$GIT" "$AWS" \
+  | grep -E '^[+-]' \
+  | grep -vE '^(\+\+\+|---|[+-][[:space:]]*#|[+-][[:space:]]*$)' \
+  > diff_setting.txt
+
+# 差分の行数
+wc -l diff_setting.txt
+
+# 先頭30行だけ表示
+head -30 diff_setting.txt
+
+＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊
+cd ~/diff_CFN
+
 # 比較対象
 GIT=3_TestFclLoadBalancerStack.yml
 AWS=TestFclLoadBalancerStack_modified.yml
