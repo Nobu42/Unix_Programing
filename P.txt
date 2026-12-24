@@ -1,3 +1,60 @@
+# 検証フォルダに移動
+cd ~/diff_CFN
+
+# ファイル指定
+GIT=3_TestFclLoadBalancerStack.yml
+AWS=TestFclLoadBalancerStack_modified.yml
+TEST=TestFclLoadBalancerStack_perl.yml
+
+# 検証用ファイル作成
+cp "$GIT" "$TEST"
+
+# Perlによる7か所の修正
+perl -i -ne '
+  if (/^( *)(\w+):\s*$/ && (!defined $depth || length($1) <= $depth)) {
+    $active = $2 eq "TestUwpSftpENlbStack";
+    $depth = length $1 if $active;
+  }
+
+  # ALB参照先6か所
+  s/^( *- +)TestFclRepUsgHttpsEAlbStack(?=\s*$)/${1}TestFclRepFclHttpsEAlbStack/ and ++$refs;
+
+  # SFTP用NLBのEnvNameのみ修正
+  if ($active) {
+    s/^( +EnvName: +)Prod(?=\s*$)/${1}!Ref EnvName/ and ++$env;
+  }
+
+  print;
+
+  END {
+    die "ERROR: ALB=$refs EnvName=$env\n"
+      unless $refs == 6 && $env == 1;
+    print STDERR "OK: ALB=6 EnvName=1\n";
+  }
+' "$TEST"
+
+# 文字コード・改行コード確認
+echo "=== 文字コード・改行コード ==="
+file "$GIT" "$TEST"
+
+# Git側との変更行数確認
+echo "=== 修正行数 ==="
+git diff --no-index --numstat "$GIT" "$TEST"
+
+# AWSベースの正常ファイルとの比較
+echo "=== AWS側との設定差分 ==="
+diff -u --strip-trailing-cr -Z "$TEST" "$AWS" \
+  | grep -E '^[+-]' \
+  | grep -vE '^(\+\+\+|---|[+-][[:space:]]*#|[+-][[:space:]]*$)' \
+  > diff_perl.txt
+
+# 差分件数確認
+wc -l diff_perl.txt
+
+# 差分がある場合は最大10行表示
+head -10 diff_perl.txt
+
+＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊＊
 cd ~/diff_CFN
 
 GIT=3_TestFclLoadBalancerStack.yml
